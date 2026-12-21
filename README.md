@@ -3,7 +3,8 @@
 A lightweight, native macOS menu bar inbox for developers, built with Swift.
 The first release will focus on GitHub notifications across multiple accounts.
 
-**Status** · Project scaffold. The app builds and exits without showing a UI.
+The app runs in the menu bar and opens a placeholder popover. A Debug build can
+simulate notification events. [Menu bar demo](Design/README.md#menu-bar)
 
 ## Development
 
