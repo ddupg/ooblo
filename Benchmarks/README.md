@@ -27,7 +27,7 @@ shares a remote ID and item URL, with account identity and read state stored on
 each record. Notification URLs use the reserved domain `example.invalid`.
 
 Snapshots stay in memory for the lifetime of the measured process. The menu bar,
-panel, polling, and persistence are disabled for these workloads. The benchmark
+panel, polling, and persistence are disabled by default. The benchmark
 entry point is compiled only when explicitly enabled. CPU and wakeup counts
 start after warmup. The memory footprint includes startup and decoding memory
 that remains resident during sampling.
@@ -60,3 +60,40 @@ warmup and actual sampling durations, fixture checksums, and results for all
 four workloads. Use the same metrics for future measurements of the first panel
 opening, idle time after closing, repeated opening and closing, and normal polling.
 Report the incremental cost of a second account separately.
+
+## Menu bar comparison
+
+```sh
+caffeinate -i /usr/bin/python3 -B Benchmarks/run.py --menu-bar --output .build/Benchmarks/menu-bar.json
+```
+
+This uses the same fixtures, warmup, and sampler with the status item visible
+and its popover disabled so clicks cannot change the measured workload. The
+fixture's unread items contribute to the global count across both synthetic
+accounts. Animations, polling, and persistence are
+inactive during sampling.
+
+The [initial results](menu-bar.json) used an interactive status item on the
+same M2 Pro and macOS 15.7.1 as the M1 baseline, with 10 seconds of warmup and
+about 60 seconds of sampling per workload.
+
+| Workload | Footprint (MiB), M1 → M2 | Single-core CPU, M1 → M2 | Interrupt wakeups, M1 → M2 | Package idle wakeups, M1 → M2 |
+| --- | ---: | ---: | ---: | ---: |
+| Empty app | 6.329 → 9.458 | 0.001554% → 0.005900% | 3 → 6 | 0 → 0 |
+| 0 notifications | 6.871 → 10.503 | 0.006283% → 0.059028% | 4 → 44 | 0 → 1 |
+| 100 notifications | 7.060 → 10.129 | 0.003066% → 0.010997% | 3 → 11 | 0 → 1 |
+| 1,000 notifications | 8.093 → 11.185 | 0.004099% → 0.002358% | 3 → 3 | 0 → 0 |
+
+Repeating the zero-notification workload with the same executable and fixture
+gave 9.681 MiB, 0.002720% single-core CPU, 3 interrupt wakeups, and 0 package
+idle wakeups over 60.004 seconds. The initial wakeup spike did not recur.
+
+A later interactive run recorded 79 and 92 interrupt wakeups at 100 and 1,000
+notifications, respectively. The runner now disables the popover to control
+for interactions during sampling. The [guarded spot check](menu-bar-guarded.json)
+used the same fixtures and warmup with 30 seconds of sampling per workload.
+
+| Notifications | Footprint (MiB) | Single-core CPU | Interrupt wakeups | Package idle wakeups |
+| --- | ---: | ---: | ---: | ---: |
+| 100 | 10.870 | 0.005617% | 4 | 0 |
+| 1,000 | 11.502 | 0.043040% | 13 | 0 |

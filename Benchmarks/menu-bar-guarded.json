@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "started_at_utc": "2026-12-21T13:21:16+00:00",
+  "hardware": {
+    "model": "Mac14,10",
+    "cpu": "Apple M2 Pro",
+    "arch": "arm64",
+    "memory_bytes": 34359738368
+  },
+  "macos": {
+    "version": "15.7.1",
+    "build": "24G231"
+  },
+  "build": {
+    "configuration": "Release",
+    "compilation_condition": "OOBLO_BENCHMARK",
+    "xcode": [
+      "Xcode 26.3",
+      "Build version 17C529"
+    ],
+    "version": "0.1.0",
+    "build_number": "1",
+    "git_head": "d0aefc053437ef20f5e9c957d9bc9d4e8e3e02d8",
+    "git_dirty": true,
+    "executable_sha256": "5bbe9f99af1de09599e175f9c74b2d9733aaba12bef805808548abab0e1e3aa8"
+  },
+  "sampling": {
+    "method": "proc_pid_rusage(RUSAGE_INFO_V0), external per-PID snapshots, CPU ticks scaled with mach_timebase_info",
+    "warmup_seconds": 10,
+    "requested_sample_seconds": 30,
+    "interval_seconds": 1,
+    "features": [
+      "AppKit event loop",
+      "in-memory JSON snapshot in fixture workloads",
+      "menu bar item, popover disabled"
+    ]
+  },
+  "workloads": [
+    {
+      "workload": "100",
+      "notifications": 100,
+      "accounts": 2,
+      "fixture_sha256": "b7ce221a33e526699bb864bae98a85e699d46e9423c7b9de919b3c0f12bdd9d5",
+      "sample_seconds": 30.004039,
+      "sample_count": 31,
+      "mean_footprint_bytes": 11398417,
+      "single_core_cpu_percent": 0.005617,
+      "interrupt_wakeups": 4,
+      "package_idle_wakeups": 0
+    },
+    {
+      "workload": "1000",
+      "notifications": 1000,
+      "accounts": 2,
+      "fixture_sha256": "c920b4817e295b50acf6cd9801ac2ea24767fbb2d79a51543f50512b489c407e",
+      "sample_seconds": 30.002229,
+      "sample_count": 31,
+      "mean_footprint_bytes": 12060505,
+      "single_core_cpu_percent": 0.04304,
+      "interrupt_wakeups": 13,
+      "package_idle_wakeups": 0
+    }
+  ]
+}

@@ -109,9 +109,11 @@ def measure(probe, pid, seconds):
     }
 
 
-def run_workload(probe, directory, count, warmup, seconds):
+def run_workload(probe, directory, count, args):
     workload = "empty" if count is None else str(count)
     command = [str(APP), "--benchmark"]
+    if args.menu_bar:
+        command.append("--menu-bar")
     result = {"workload": workload, "notifications": count, "accounts": 2 if count else 0}
     if count is not None:
         data = fixture(count)
@@ -120,14 +122,14 @@ def run_workload(probe, directory, count, warmup, seconds):
         command.append(str(path))
         result["fixture_sha256"] = hashlib.sha256(data).hexdigest()
 
-    print(f"Measuring {workload} ({warmup}s warmup, {seconds}s sampling)", flush=True)
+    print(f"Measuring {workload} ({args.warmup}s warmup, {args.seconds}s sampling)", flush=True)
     log = directory / f"ooblo-{workload}.log"
     with log.open("wb") as stream:
         process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT)
     try:
         wait_until_ready(process, log, workload)
-        time.sleep(warmup)
-        result.update(measure(probe, process.pid, seconds))
+        time.sleep(args.warmup)
+        result.update(measure(probe, process.pid, args.seconds))
         if process.poll() is not None:
             raise RuntimeError(f"Ooblo exited during sampling: {log.read_text(errors='replace')}")
     finally:
@@ -183,6 +185,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--warmup", type=int, default=10, help="warmup seconds per workload")
     parser.add_argument("--seconds", type=int, default=60, help="sample seconds per workload")
+    parser.add_argument("--menu-bar", action="store_true", help="enable the idle menu bar item")
     parser.add_argument("--output", type=Path, default=BUILD / "result.json", help="summary JSON path")
     args = parser.parse_args()
     if args.warmup < 0 or args.seconds < 1:
@@ -194,8 +197,10 @@ def main():
         directory = Path(temporary_path)
         probe = load_probe(directory)
         report = metadata(args.warmup, args.seconds)
+        if args.menu_bar:
+            report["sampling"]["features"].append("menu bar item, popover disabled")
         report["workloads"] = [
-            run_workload(probe, directory, count, args.warmup, args.seconds)
+            run_workload(probe, directory, count, args)
             for count in (None, 0, 100, 1000)
         ]
 
