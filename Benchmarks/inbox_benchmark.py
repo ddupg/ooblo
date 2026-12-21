@@ -85,7 +85,7 @@ def run_scenario(app, probe, sample_type, measure, summarize, fixture, directory
         after = idle(process, log, probe, args.seconds, measure)
         cycle_samples = []
         cycle_points = [observe()]
-        for cycles in range(10, 101, 10):
+        for cycles in range(10, args.cycles + 1, 10):
             seconds = float(request(process, log, "cycle"))
             point = observe()
             cycle_points.append(point)
@@ -99,7 +99,7 @@ def run_scenario(app, probe, sample_type, measure, summarize, fixture, directory
         print(
             f"{workload}: {before['mean_footprint_bytes'] / 2**20:.2f} → "
             f"{after['mean_footprint_bytes'] / 2**20:.2f} MiB, "
-            f"{before['provider_polls']} / {after['provider_polls']} polls, 100 cycles",
+            f"{before['provider_polls']} / {after['provider_polls']} polls, {args.cycles} cycles",
             flush=True,
         )
         return {

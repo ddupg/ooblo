@@ -212,12 +212,15 @@ def main():
     mode.add_argument("--inbox", action="store_true", help="measure the integrated inbox with synthetic accounts")
     parser.add_argument("--scenario", choices=[item[0] for item in SCENARIOS],
                         help="measure just one integrated inbox scenario")
+    parser.add_argument("--cycles", type=int, default=100, help="inbox open/close cycles, in batches of 10")
     parser.add_argument("--output", type=Path, default=BUILD / "result.json", help="summary JSON path")
     args = parser.parse_args()
     if args.warmup < 0 or args.seconds < 1:
         parser.error("--warmup must be nonnegative and --seconds must be positive")
     if args.scenario and not args.inbox:
         parser.error("--scenario requires --inbox")
+    if args.inbox and (args.cycles < 10 or args.cycles % 10):
+        parser.error("--cycles must be a positive multiple of 10")
 
     BUILD.mkdir(parents=True, exist_ok=True)
     build()

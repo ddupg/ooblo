@@ -223,25 +223,13 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
 }
 
 @Test func authenticatedInboxRoutesFilteredReadAndRetryAcrossAccounts() async throws {
-    let shared = item(id: "11", name: "shared", reason: "mention", updated: 55, isPull: true)
-    let review = item(id: "12", name: "shared", reason: "review_requested", updated: 51, isPull: true)
-    let workHTTP = HTTPStub([
-        user(), .init(status: 200, headers: ["Link": "<\(nextPage)>; rel=\"next\""], body: "[\(shared)]"),
-        .init(status: 200, body: "[\(review)]"), .init(status: 205),
-    ])
-    let personalHTTP = HTTPStub([
-        user(20, login: "personal"), .init(status: 200, body: "[\(shared)]"), .init(status: 502), .init(status: 205),
-    ])
+    let (workHTTP, personalHTTP) = inboxHTTPFixtures()
     let work = try await GitHubSession.authenticate(token: "work-token", transport: workHTTP.transport)
     let personal = try await GitHubSession.authenticate(token: "personal-token", transport: personalHTTP.transport)
     let coordinator = NotificationCoordinator()
     await coordinator.register(work)
     await coordinator.register(personal)
-    let deadline = ContinuousClock.now + .seconds(2)
-    while await coordinator.overview().unread.total != 3 {
-        try #require(ContinuousClock.now < deadline)
-        try await Task.sleep(for: .milliseconds(1))
-    }
+    try await waitForInbox { await coordinator.overview().unread.total == 3 }
 
     let initial = await coordinator.snapshot()
     let allMentions = initial.inbox(reason: .mention)
@@ -254,6 +242,7 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
     let personalID = NotificationID(accountID: personal.account.id, remoteID: "11")
     #expect(initial.notification(workID)?.url?.absoluteString == "https://github.com/demo/shared/pull/7")
 
+    let writtenAt = Date()
     let outcomes = await coordinator.markRead(ids)
     try #require(outcomes[workID]).get()
     #expect(throws: GitHubError.httpStatus(502)) { try #require(outcomes[personalID]).get() }
@@ -263,4 +252,44 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
     #expect(await coordinator.snapshot().inbox(reason: .reviewRequested).groups.first?.unreadCount == 1)
     #expect(await workHTTP.requests.filter { $0.httpMethod == "PATCH" }.count == 1)
     #expect(await personalHTTP.requests.filter { $0.httpMethod == "PATCH" }.count == 2)
+
+    try await waitForInbox {
+        await coordinator.overview().accounts.values.allSatisfy { state in
+            if case .current(let syncedAt) = state { return syncedAt >= writtenAt }
+            return false
+        }
+    }
+    #expect(await coordinator.overview().unread.total == 1)
+    #expect(await workHTTP.requests.last?.value(forHTTPHeaderField: "If-Modified-Since") == nil)
+    #expect(await personalHTTP.requests.last?.value(forHTTPHeaderField: "If-Modified-Since") == nil)
+}
+
+private func inboxHTTPFixtures() -> (HTTPStub, HTTPStub) {
+    let shared = item(id: "11", name: "shared", reason: "mention", updated: 55, isPull: true)
+    let review = item(id: "12", name: "shared", reason: "review_requested", updated: 51, isPull: true)
+    let read = item(id: "11", name: "shared", reason: "mention", updated: 55, isPull: true, unread: false)
+    let pollHeader = ["X-Poll-Interval": "2", "Last-Modified": lastModified]
+    let workHTTP = HTTPStub([
+        user(),
+        .init(
+            status: 200,
+            headers: pollHeader.merging(["Link": "<\(nextPage)>; rel=\"next\""], uniquingKeysWith: { _, new in new }),
+            body: "[\(shared)]"),
+        .init(status: 200, body: "[\(review)]"), .init(status: 205),
+        .init(status: 200, headers: pollHeader, body: "[\(read),\(review)]"),
+    ])
+    let personalHTTP = HTTPStub([
+        user(20, login: "personal"),
+        .init(status: 200, headers: pollHeader, body: "[\(shared)]"),
+        .init(status: 502), .init(status: 205), .init(status: 200, headers: pollHeader, body: "[\(read)]"),
+    ])
+    return (workHTTP, personalHTTP)
+}
+
+private func waitForInbox(_ ready: () async -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(8)
+    while !(await ready()) {
+        try #require(ContinuousClock.now < deadline)
+        try await Task.sleep(for: .milliseconds(10))
+    }
 }
