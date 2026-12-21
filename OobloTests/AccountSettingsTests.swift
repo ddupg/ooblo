@@ -1,0 +1,126 @@
+import Foundation
+import OobloCore
+import OobloGitHub
+
+private enum SettingsTestError: Error {
+    case checkFailed(String)
+}
+
+@MainActor
+private final class MemoryCredentials: GitHubCredentials {
+    private var entries: [AccountID: (NotificationAccount, String)] = [:]
+
+    func accounts() -> [NotificationAccount] { entries.values.map(\.0) }
+    func token(for account: AccountID) throws -> String {
+        guard let token = entries[account]?.1 else { throw CredentialError.invalidItem }
+        return token
+    }
+    func save(_ token: String, for account: NotificationAccount) { entries[account.id] = (account, token) }
+    func remove(_ account: AccountID) { entries.removeValue(forKey: account) }
+}
+
+private struct FixtureSession: ProviderSession {
+    let account: NotificationAccount
+    let provider = GitHubSession.definition
+
+    func sync(validator: String?) throws -> NotificationSyncResult {
+        let item = InboxNotification(
+            id: NotificationID(accountID: account.id, remoteID: "shared"), title: "Shared pull request",
+            updatedAt: .now,
+            reason: .mention, isUnread: true, actions: [.markRead])
+        let snapshot = try NotificationSnapshot(accountID: account.id, notifications: [item])
+        return NotificationSyncResult(update: .snapshot(snapshot))
+    }
+
+    func perform(_ operation: NotificationOperation, on ids: Set<NotificationID>) -> NotificationActionResults {
+        Dictionary(uniqueKeysWithValues: ids.map { ($0, .success(())) })
+    }
+}
+
+@main
+enum AccountSettingsTests {
+    @MainActor static func main() async throws {
+        let keychain = CommandLine.arguments.contains("--keychain")
+        let credentials: any GitHubCredentials =
+            keychain
+            ? KeychainCredentials(
+                service: "io.github.ddupg.Ooblo.test.\(UUID().uuidString)",
+                providerID: GitHubSession.definition.id)
+            : MemoryCredentials()
+        let work = NotificationAccount(
+            id: AccountID(providerID: GitHubSession.definition.id, stableID: "101"), name: "Work")
+        let personal = NotificationAccount(
+            id: AccountID(providerID: GitHubSession.definition.id, stableID: "102"), name: "Personal")
+        defer {
+            try? credentials.remove(work.id)
+            try? credentials.remove(personal.id)
+        }
+        let authenticate: AccountSettings.Authenticate = { token in
+            switch token {
+            case "work-token", "updated-work-token": FixtureSession(account: work)
+            case "personal-token": FixtureSession(account: personal)
+            default: throw ProviderSessionError.authenticationRequired
+            }
+        }
+        let coordinator = NotificationCoordinator()
+        let settings = AccountSettings(coordinator: coordinator, credentials: credentials, authenticate: authenticate)
+        await settings.restore()
+        try check(settings.accounts.isEmpty, "fresh install has no accounts")
+        try check(await settings.connect("work-token", replacing: nil), "connect work")
+        try check(await settings.connect("personal-token", replacing: nil), "connect personal")
+        try check(await settings.connect("updated-work-token", replacing: work.id), "update work")
+        try check(!(await settings.connect("personal-token", replacing: work.id)), "reject mismatched replacement")
+        try check(settings.accounts.count == 2, "do not duplicate an account")
+        try check(try credentials.token(for: work.id) == "updated-work-token", "upsert an exact account")
+        try check(try credentials.token(for: personal.id) == "personal-token", "keep the other token")
+
+        try await checkRestore(credentials, work: work, personal: personal)
+        try checkPreferences()
+        print(
+            keychain ? "Account settings and isolated macOS Keychain passed" : "Account settings and preferences passed"
+        )
+    }
+
+    @MainActor
+    private static func checkRestore(
+        _ credentials: any GitHubCredentials, work: NotificationAccount, personal: NotificationAccount
+    ) async throws {
+        let restarted = NotificationCoordinator(initiallyOnline: false)
+        let restored = AccountSettings(
+            coordinator: restarted, credentials: credentials,
+            restore: { account, _ in
+                FixtureSession(account: account)
+            })
+        await restored.restore()
+        try check(await restarted.snapshot().accounts.count == 2, "restore both accounts offline")
+        await restarted.setOnline(true)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while await restarted.overview().unread.total != 2 {
+            try check(ContinuousClock.now < deadline, "load both isolated snapshots")
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        await restored.disconnect(work.id)
+        try check(await restarted.overview().unread.total == 1, "disconnect clears only its unread notifications")
+        try check(try credentials.accounts().map(\.id) == [personal.id], "disconnect deletes only its token")
+        await restored.disconnect(personal.id)
+        try check(await restarted.snapshot().accounts.isEmpty, "last account clears the inbox")
+        try check(try credentials.accounts().isEmpty, "no credentials remain")
+    }
+
+    @MainActor
+    private static func checkPreferences() throws {
+        let suite = "io.github.ddupg.Ooblo.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preference = SystemNotifications(preferences: defaults)
+        try check(!preference.isEnabled, "system alerts start disabled")
+        preference.isEnabled = true
+        try check(SystemNotifications(preferences: defaults).isEnabled, "alert preference persists")
+        preference.isEnabled = false
+        try check(!SystemNotifications(preferences: defaults).isEnabled, "turn alerts off")
+    }
+
+    private static func check(_ expression: Bool, _ context: String) throws {
+        guard expression else { throw SettingsTestError.checkFailed(context) }
+    }
+}

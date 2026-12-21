@@ -24,29 +24,36 @@ enum OobloApp {
 
 @MainActor
 private final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var menuBar: MenuBarController?
+    private var runtime: AppContainer?
     #if DEBUG
-        private let demo = CommandLine.arguments.contains("--menu-bar-demo") ? MenuBarDemo() : nil
+        private var demoMenuBar: MenuBarController?
+        private var demo: MenuBarDemo?
     #endif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let menuBar = MenuBarController { [weak self] in
-            #if DEBUG
-                if let demo = self?.demo {
-                    return NSHostingController(rootView: MenuBarDemoPanel(demo: demo))
-                }
-            #endif
-            return NSHostingController(rootView: InboxView())
-        }
         #if DEBUG
-            demo?.menuBar = menuBar
+            if CommandLine.arguments.contains("--menu-bar-demo") {
+                let demo = MenuBarDemo()
+                let menuBar = MenuBarController { NSHostingController(rootView: MenuBarDemoPanel(demo: demo)) }
+                demo.menuBar = menuBar
+                demoMenuBar = menuBar
+                self.demo = demo
+                return
+            }
         #endif
-        self.menuBar = menuBar
+        let runtime = AppContainer()
+        self.runtime = runtime
+        runtime.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        menuBar?.stop()
-        menuBar = nil
+        runtime?.stop()
+        runtime = nil
+        #if DEBUG
+            demoMenuBar?.stop()
+            demoMenuBar = nil
+            demo = nil
+        #endif
     }
 }
 

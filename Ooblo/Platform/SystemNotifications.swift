@@ -1,9 +1,20 @@
+import Foundation
+import Observation
 import OobloCore
 import UserNotifications
 
-@MainActor
+@Observable @MainActor
 final class SystemNotifications {
-    var isEnabled = false
+    private static let enabledKey = "SystemNotificationsEnabled"
+    private let preferences: UserDefaults
+    var isEnabled: Bool {
+        didSet { preferences.set(isEnabled, forKey: Self.enabledKey) }
+    }
+
+    init(preferences: UserDefaults = .standard) {
+        self.preferences = preferences
+        isEnabled = preferences.bool(forKey: Self.enabledKey)
+    }
 
     func requestPermission() async -> Bool {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) == true

@@ -134,8 +134,10 @@ public actor NotificationCoordinator {
             accounts: connections.mapValues(\.state), mentionSequence: mentionSequence)
     }
 
-    public func snapshot() -> NotificationStore {
-        store
+    public func snapshot() -> NotificationStore { store }
+
+    public func inboxSnapshot() -> (store: NotificationStore, sync: SyncOverview) {
+        (store, overview())
     }
 
     /// A coalescing stream of invalidations. Observers pull summaries or snapshots as needed.

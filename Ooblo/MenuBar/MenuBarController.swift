@@ -119,9 +119,13 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         }
     }
 
+    func closePopover() {
+        popover?.close()
+    }
+
     func stop() {
         resetAnimation()
-        popover?.close()
+        closePopover()
         NSStatusBar.system.removeStatusItem(statusItem)
     }
 
