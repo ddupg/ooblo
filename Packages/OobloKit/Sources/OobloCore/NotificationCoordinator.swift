@@ -28,8 +28,11 @@ public actor NotificationCoordinator {
         var nextPoll: Duration
         var state: AccountSyncState = .waiting
         var failures = 0
+        var resumeWritesAfter: Duration?
         var watermark: ActivityWatermark?
     }
+
+    private typealias ReadJob = Task<NotificationActionResults, Never>
 
     private struct Timer {
         let deadline: Duration
@@ -43,6 +46,7 @@ public actor NotificationCoordinator {
     private var store = NotificationStore()
     private var connections: [AccountID: Connection] = [:]
     private var activeSyncs: [NotificationStore.Registration: Task<Void, Never>] = [:]
+    private var activeWrites: [NotificationStore.Registration: (ids: Set<NotificationID>, task: ReadJob)] = [:]
     private var manualRefresh: Set<AccountID> = []
     private var timer: Timer?
     private var subscribers: [UUID: AsyncStream<Void>.Continuation] = [:]
@@ -68,16 +72,21 @@ public actor NotificationCoordinator {
     deinit {
         timer?.task.cancel()
         for sync in activeSyncs.values { sync.cancel() }
+        for write in activeWrites.values { write.task.cancel() }
         for subscriber in subscribers.values { subscriber.finish() }
     }
 
     public func register(_ session: any ProviderSession) {
         let id = session.account.id
         let previous = connections[id]
-        if let previous { activeSyncs[previous.registration]?.cancel() }
+        if let previous {
+            activeSyncs[previous.registration]?.cancel()
+            activeWrites[previous.registration]?.task.cancel()
+        }
         let registration = store.register(session.account, provider: session.provider)
         var connection = Connection(session: session, registration: registration, nextPoll: clock.now())
         connection.watermark = previous?.watermark
+        connection.resumeWritesAfter = previous?.resumeWritesAfter
         connection.interval = previous?.interval ?? connection.interval
         // A credential replacement retains the account's known polling floor.
         connection.nextPoll = max(previous?.nextPoll ?? connection.nextPoll, connection.nextPoll)
@@ -89,6 +98,7 @@ public actor NotificationCoordinator {
     public func removeAccount(_ id: AccountID) {
         guard let connection = connections.removeValue(forKey: id) else { return }
         activeSyncs[connection.registration]?.cancel()
+        activeWrites[connection.registration]?.task.cancel()
         manualRefresh.remove(id)
         store.removeAccount(id)
         pump()
@@ -158,6 +168,7 @@ public actor NotificationCoordinator {
         let candidates = connections.values.filter { connection in
             connection.state != .authenticationRequired
                 && !activeSyncs.keys.contains { $0.accountID == connection.registration.accountID }
+                && !activeWrites.keys.contains { $0.accountID == connection.registration.accountID }
         }.sorted { lhs, rhs in
             if lhs.nextPoll != rhs.nextPoll { return lhs.nextPoll < rhs.nextPoll }
             let lhsManual = manualRefresh.contains(lhs.registration.accountID)
@@ -249,7 +260,9 @@ public actor NotificationCoordinator {
             manualRefresh.remove(registration.accountID)
         case .failure(ProviderSessionError.rateLimited(let retryAt)):
             let seconds = max(retryAt?.timeIntervalSince(clock.wallTime()) ?? 60, 0)
-            connection.nextPoll = clock.now() + max(connection.interval, .seconds(seconds))
+            let now = clock.now()
+            connection.nextPoll = now + max(connection.interval, .seconds(seconds))
+            connection.resumeWritesAfter = now + .seconds(seconds)
             connection.state = .retrying
         default:
             connection.failures = min(connection.failures + 1, 6)
@@ -263,5 +276,120 @@ public actor NotificationCoordinator {
         }
         publish()
         if !activity.isEmpty { onActivity(connection.session.account, activity) }
+    }
+}
+public enum MarkReadError: Error, Equatable {
+    case accountUnavailable
+    case notificationUnavailable
+    case offline
+    case inProgress
+}
+
+extension NotificationCoordinator {
+    /// Freeze and validate all submitted IDs before any account begins a write.
+    public func markRead(_ ids: Set<NotificationID>) async -> NotificationActionResults {
+        var results: NotificationActionResults = [:]
+        var jobs: [(Set<NotificationID>, ReadJob)] = []
+        for (id, items) in Dictionary(grouping: ids, by: \.accountID) {
+            guard let registration = connections[id]?.registration else {
+                for item in items { results[item] = .failure(MarkReadError.accountUnavailable) }
+                continue
+            }
+            let pending = Set(
+                items.filter { item in
+                    guard let notification = store.notification(item), notification.actions.contains(.markRead) else {
+                        results[item] = .failure(MarkReadError.notificationUnavailable)
+                        return false
+                    }
+                    if notification.isUnread { return true }
+                    results[item] = .success(())
+                    return false
+                })
+            guard !pending.isEmpty else { continue }
+            if let job = queueMarkRead(pending, registration: registration) {
+                jobs.append((pending, job))
+            } else {
+                for id in pending { results[id] = .failure(MarkReadError.inProgress) }
+            }
+        }
+        pump()
+        for (pending, job) in jobs {
+            let outcomes = await job.value
+            for id in pending { results[id] = outcomes[id] ?? .failure(MarkReadError.accountUnavailable) }
+        }
+        return results
+    }
+
+    private func queueMarkRead(_ ids: Set<NotificationID>, registration: NotificationStore.Registration) -> ReadJob? {
+        if let existing = activeWrites[registration] {
+            return ids.isSubset(of: existing.ids) ? existing.task : nil
+        }
+        guard !activeWrites.keys.contains(where: { $0.accountID == registration.accountID }) else { return nil }
+        let precedingSync = activeSyncs[registration]
+        let task = Task { [weak self] in
+            await precedingSync?.value
+            return await self?.performMarkRead(ids, registration: registration) ?? [:]
+        }
+        activeWrites[registration] = (ids, task)
+        return task
+    }
+
+    private func performMarkRead(
+        _ ids: Set<NotificationID>, registration: NotificationStore.Registration
+    ) async -> NotificationActionResults {
+        defer {
+            activeWrites.removeValue(forKey: registration)
+            pump()
+        }
+        let accountID = registration.accountID
+        guard let connection = connections[accountID], connection.registration == registration, !Task.isCancelled else {
+            return failures(for: ids, with: MarkReadError.accountUnavailable)
+        }
+        guard isOnline else { return failures(for: ids, with: MarkReadError.offline) }
+        guard connection.state != .authenticationRequired else {
+            return failures(for: ids, with: ProviderSessionError.authenticationRequired)
+        }
+        if let resume = connection.resumeWritesAfter, clock.now() < resume {
+            return failures(for: ids, with: ProviderSessionError.rateLimited(retryAt: nil))
+        }
+
+        let response = await connection.session.perform(.markRead, on: ids)
+        guard var current = connections[accountID], current.registration == registration, !Task.isCancelled else {
+            return failures(for: ids, with: MarkReadError.accountUnavailable)
+        }
+        let results = Dictionary(
+            uniqueKeysWithValues: ids.map {
+                ($0, response[$0] ?? .failure(MarkReadError.notificationUnavailable))
+            })
+        for outcome in results.values {
+            if case .failure(let error) = outcome { recordWriteFailure(error, for: &current) }
+        }
+        // Reconcile with GitHub after both successes and uncertain transport failures.
+        current.validator = nil
+        store.applyMarkReadResults(results, to: registration)
+        connections[accountID] = current
+        publish()
+        return results
+    }
+
+    private func recordWriteFailure(_ error: any Error, for connection: inout Connection) {
+        switch error {
+        case ProviderSessionError.authenticationRequired:
+            connection.state = .authenticationRequired
+        case ProviderSessionError.rateLimited(let retryAt):
+            let seconds = max(retryAt?.timeIntervalSince(clock.wallTime()) ?? 60, 0)
+            let retry = clock.now() + .seconds(seconds)
+            connection.resumeWritesAfter = max(connection.resumeWritesAfter ?? retry, retry)
+            connection.nextPoll = max(connection.nextPoll, retry)
+            if connection.state != .authenticationRequired { connection.state = .retrying }
+        default:
+            break
+        }
+    }
+
+    private func failures(
+        for ids: some Sequence<NotificationID>, with error: any Error
+    ) -> NotificationActionResults {
+        Dictionary(uniqueKeysWithValues: ids.map { ($0, .failure(error)) })
     }
 }
