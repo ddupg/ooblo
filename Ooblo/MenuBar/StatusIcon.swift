@@ -48,7 +48,7 @@ struct StatusIcon {
         return image
     }
 
-    // Adapted from the native B artwork in Ooblo-B-v1. The pupils are transparent cutouts.
+    // Match the geometry in Design/wordmark-and-menu-bar.svg and keep the pupils transparent.
     private static func draw(_ frame: Frame, lightInk: Bool, in context: CGContext) {
         context.beginTransparencyLayer(auxiliaryInfo: nil)
         context.setFillColor(gray: lightInk ? 1 : 0, alpha: 1)

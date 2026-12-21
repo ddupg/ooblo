@@ -5,10 +5,10 @@ Keep editable artwork and interaction references here. Runtime assets belong in
 
 ## Menu bar
 
-[Ooblo-B.svg](Ooblo-B.svg) contains the wordmark and menu bar artwork. The
-AppKit renderer uses the same 28 × 20 pt canvas, transparent eye cutouts, and
-orange unread dot. Update the artwork and the renderer together if the geometry
-changes.
+The [editable artwork](wordmark-and-menu-bar.svg) contains the wordmark and
+menu bar icons. The AppKit renderer uses the same 28 × 20 pt canvas, transparent
+eye cutouts, and orange unread dot. Update the artwork and the renderer together
+if the geometry changes.
 
 ![Rendered menu bar states in light and dark appearances](menu-bar-states.png)
 

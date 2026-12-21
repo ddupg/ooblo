@@ -70,14 +70,15 @@ caffeinate -i /usr/bin/python3 -B Benchmarks/run.py --menu-bar --output .build/B
 This uses the same fixtures, warmup, and sampler with the status item visible
 and its popover disabled so clicks cannot change the measured workload. The
 fixture's unread items contribute to the global count across both synthetic
-accounts. Animations, polling, and persistence are
-inactive during sampling.
+accounts. Animations, polling, and persistence are inactive during sampling.
 
-The [initial results](menu-bar.json) used an interactive status item on the
-same M2 Pro and macOS 15.7.1 as the M1 baseline, with 10 seconds of warmup and
-about 60 seconds of sampling per workload.
+The [initial menu bar results](menu-bar.json) used an interactive status item on
+the same Mac (Apple M2 Pro, macOS 15.7.1) as the [baseline](baseline.json).
+Both runs used 10 seconds of warmup and about 60 seconds of sampling per
+workload. Each metric shows the baseline without the status item first and
+the interactive menu bar result second.
 
-| Workload | Footprint (MiB), M1 → M2 | Single-core CPU, M1 → M2 | Interrupt wakeups, M1 → M2 | Package idle wakeups, M1 → M2 |
+| Workload | Footprint (MiB) | Single-core CPU | Interrupt wakeups | Package idle wakeups |
 | --- | ---: | ---: | ---: | ---: |
 | Empty app | 6.329 → 9.458 | 0.001554% → 0.005900% | 3 → 6 | 0 → 0 |
 | 0 notifications | 6.871 → 10.503 | 0.006283% → 0.059028% | 4 → 44 | 0 → 1 |
@@ -90,8 +91,9 @@ idle wakeups over 60.004 seconds. The initial wakeup spike did not recur.
 
 A later interactive run recorded 79 and 92 interrupt wakeups at 100 and 1,000
 notifications, respectively. The runner now disables the popover to control
-for interactions during sampling. The [guarded spot check](menu-bar-guarded.json)
-used the same fixtures and warmup with 30 seconds of sampling per workload.
+for interactions during sampling. The
+[30-second results](menu-bar-popover-disabled.json) use the same fixtures and
+warmup.
 
 | Notifications | Footprint (MiB) | Single-core CPU | Interrupt wakeups | Package idle wakeups |
 | --- | ---: | ---: | ---: | ---: |
