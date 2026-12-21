@@ -133,13 +133,20 @@
             }
             panel.view.layoutSubtreeIfNeeded()
             panel.view.window?.displayIfNeeded()
+            let timeout = ContinuousClock.now + .seconds(2)
+            while await coordinator.observationCount == 0 {
+                guard ContinuousClock.now < timeout else { throw BenchmarkFailure.missingObserver }
+                try await Task.sleep(for: .milliseconds(5))
+            }
         }
 
         private func closePanel() async throws {
             menuBar?.closePopover()
             let timeout = ContinuousClock.now + .seconds(2)
-            while lastPanel != nil {
-                guard ContinuousClock.now < timeout else { throw BenchmarkFailure.retainedPanel }
+            while true {
+                let observers = await coordinator.observationCount
+                if lastPanel == nil, observers == 0 { break }
+                guard ContinuousClock.now < timeout else { throw BenchmarkFailure.retainedPanelOrObserver }
                 try await Task.sleep(for: .milliseconds(5))
             }
             latest = InboxData(store: NotificationStore())
@@ -150,7 +157,7 @@
         }
 
         private enum BenchmarkFailure: Error {
-            case open, retainedPanel, write, command
+            case open, missingObserver, retainedPanelOrObserver, write, command
         }
     }
 

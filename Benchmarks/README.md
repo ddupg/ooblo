@@ -99,3 +99,23 @@ warmup.
 | --- | ---: | ---: | ---: | ---: |
 | 100 | 10.870 | 0.005617% | 4 | 0 |
 | 1,000 | 11.502 | 0.043040% | 13 | 0 |
+
+## Integrated inbox
+
+```sh
+caffeinate -i /usr/bin/python3 -B Benchmarks/run.py --inbox \
+    --warmup 5 --seconds 125 --output .build/Benchmarks/inbox.json
+```
+
+The integrated benchmark loads the same deterministic fixtures through
+in-memory provider sessions and uses the real menu bar and inbox panel. It
+measures idle before and after the first open, then opens and closes the popover
+100 times and marks up to 100 unread notifications as read. Each close checks that
+the hosting controller and snapshot subscription are released. The single-account workload
+uses the same total of 100 notifications as the dual-account workload.
+[Release verification results](inbox-release.md)
+
+Use `--scenario 100 --cycles 200 --seconds 15` to examine a longer series of
+open and close cycles with short idle windows. The 125-second command
+above captures at least two normal fixture polling periods in each idle window
+for each configured account.

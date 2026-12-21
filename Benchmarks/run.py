@@ -188,6 +188,7 @@ def metadata(warmup, seconds):
 
 
 def run_inbox(directory, probe, report, args):
+    report["schema_version"] = 2
     report["sampling"]["features"] = [
         "AppKit menu bar and real SwiftUI inbox panel",
         "account coordinator and in-memory provider fixtures with 60-second polling",

@@ -70,3 +70,10 @@ public protocol ProviderSession: Sendable {
     /// Return an outcome for each ID. Reject foreign IDs without issuing a remote operation for them.
     func perform(_ operation: NotificationOperation, on ids: Set<NotificationID>) async -> NotificationActionResults
 }
+
+public enum MarkReadError: Error, Equatable {
+    case accountUnavailable
+    case notificationUnavailable
+    case offline
+    case inProgress
+}
