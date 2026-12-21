@@ -2,6 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+./scripts/lint.sh
 swift test --package-path Packages/OobloKit
 xcodebuild -project Ooblo.xcodeproj -scheme Ooblo -configuration Release \
     -destination 'generic/platform=macOS' -derivedDataPath .build/DerivedData \

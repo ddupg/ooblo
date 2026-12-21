@@ -1,0 +1,4 @@
+# Let swift-format handle wrapping and multiline collection literals.
+disabled_rules:
+  - line_length
+  - trailing_comma
