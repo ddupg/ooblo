@@ -1,0 +1,262 @@
+import OobloCore
+import SwiftUI
+
+struct InboxView: View {
+    @Environment(\.locale) private var locale
+    @State private var data: InboxData
+    @State private var scope = InboxScope.all
+    @State private var filter = Filter.all
+    @State private var grouping = GroupingMode.default
+    @State private var collapsed: Set<NotificationGroup.ID> = []
+
+    private let updates: (() async -> AsyncStream<InboxData>)?
+    private let refresh: ((InboxScope) -> Void)?
+    private let openSettings: (() -> Void)?
+
+    init(
+        data: InboxData = InboxData(store: NotificationStore()),
+        updates: (() async -> AsyncStream<InboxData>)? = nil,
+        refresh: ((InboxScope) -> Void)? = nil,
+        openSettings: (() -> Void)? = nil
+    ) {
+        _data = State(initialValue: data)
+        self.updates = updates
+        self.refresh = refresh
+        self.openSettings = openSettings
+    }
+
+    private var store: NotificationStore { data.store }
+
+    var body: some View {
+        let accounts = sortedAccounts
+        let presentation = store.inbox(in: scope, reason: filter.reason, grouping: grouping)
+        VStack(spacing: 10) {
+            toolbar(accounts: accounts, presentation: presentation)
+            if !accounts.isEmpty {
+                filters(summary: store.unreadSummary(in: scope))
+            }
+            if presentation.groups.isEmpty {
+                emptyState(hasAccounts: !accounts.isEmpty)
+            } else {
+                InboxRows(
+                    store: store, presentation: presentation,
+                    showAccounts: accounts.count > 1 && !hasSingleAccountScope,
+                    collapsed: $collapsed)
+            }
+            Divider()
+            footer
+        }
+        .padding(12)
+        .frame(width: 414, height: 548)
+        .task {
+            guard let updates else { return }
+            for await value in await updates() {
+                update(value)
+            }
+        }
+    }
+
+    private var sortedAccounts: [NotificationAccount] {
+        store.accounts.sorted {
+            let order = $0.name.localizedStandardCompare($1.name)
+            if order != .orderedSame { return order == .orderedAscending }
+            return ($0.id.providerID.rawValue, $0.id.stableID) < ($1.id.providerID.rawValue, $1.id.stableID)
+        }
+    }
+
+    private func toolbar(accounts: [NotificationAccount], presentation: InboxPresentation) -> some View {
+        HStack(spacing: 12) {
+            if accounts.count > 1 {
+                scopeMenu(accounts)
+            } else {
+                Text("ooblo")
+                    .font(.system(size: 24, weight: .black, design: .rounded))
+                    .accessibilityLabel("Ooblo")
+            }
+            Spacer(minLength: 0)
+            if !accounts.isEmpty {
+                groupingMenu(presentation)
+                Button {
+                    refresh?(scope)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.borderless)
+                .disabled(refresh == nil || data.sync?.isOnline == false)
+                .accessibilityLabel("Refresh")
+                .help("Refresh")
+            }
+            if let openSettings {
+                Button(action: openSettings) {
+                    Image(systemName: "gearshape")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Settings")
+                .help("Settings")
+            } else {
+                Menu {
+                    Button("Quit Ooblo") { NSApp.terminate(nil) }.keyboardShortcut("q")
+                } label: {
+                    Image(systemName: "gearshape")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("Ooblo menu")
+            }
+        }
+        .font(.system(size: 15, weight: .medium))
+        .padding(.horizontal, 4)
+        .frame(height: 32)
+    }
+
+    private func scopeMenu(_ accounts: [NotificationAccount]) -> some View {
+        let providers = Set(accounts.map { $0.id.providerID }).sorted { $0.rawValue < $1.rawValue }
+        return Menu {
+            scopeButton("All accounts", target: .all)
+            Divider()
+            ForEach(providers, id: \.self) { provider in
+                let name = store.provider(provider)?.name ?? provider.rawValue
+                Section(name) {
+                    if providers.count > 1 { scopeButton(name, target: .provider(provider)) }
+                    ForEach(accounts.filter { $0.id.providerID == provider }) { account in
+                        scopeButton(account.name, target: .account(account.id))
+                    }
+                }
+            }
+            if let openSettings {
+                Divider()
+                Button("Add account…", action: openSettings)
+            }
+        } label: {
+            Label(scopeTitle, systemImage: "tray")
+                .font(.system(size: 16, weight: .semibold))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel("Account scope")
+    }
+
+    private func scopeButton(_ title: String, target: InboxScope) -> some View {
+        let count = store.unreadSummary(in: target).total
+        return Button {
+            scope = target
+            grouping = store.inbox(in: scope, reason: filter.reason, grouping: grouping).mode
+        } label: {
+            if scope == target {
+                Label("\(title)  \(count)", systemImage: "checkmark")
+            } else {
+                Text("\(title)  \(count)")
+            }
+        }
+    }
+
+    private var scopeTitle: String {
+        switch scope {
+        case .all: "All accounts"
+        case .provider(let id): store.provider(id)?.name ?? "All accounts"
+        case .account(let id): store.account(id)?.name ?? "All accounts"
+        }
+    }
+
+    private func groupingMenu(_ presentation: InboxPresentation) -> some View {
+        Menu {
+            ForEach(presentation.availableModes, id: \.self) { mode in
+                Button {
+                    grouping = mode
+                } label: {
+                    if presentation.mode == mode {
+                        Label(groupingTitle(mode), systemImage: "checkmark")
+                    } else {
+                        Text(groupingTitle(mode))
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("Group notifications")
+        .help("Group notifications")
+    }
+
+    private func groupingTitle(_ mode: GroupingMode) -> String {
+        switch mode {
+        case .default: "Default"
+        case .account: "By account"
+        case .provider: "By source"
+        case .timeline: "Timeline"
+        case .dimension(let provider, let id):
+            store.provider(provider)?.groupingDefinitions.first { $0.id == id }?.name ?? id
+        }
+    }
+
+    private func filters(summary: UnreadSummary) -> some View {
+        Picker("Notification filter", selection: $filter) {
+            ForEach(Filter.allCases) { filter in
+                Text("\(filter.rawValue)  \(filter.count(in: summary))").tag(filter)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .controlSize(.large)
+    }
+
+    private func emptyState(hasAccounts: Bool) -> some View {
+        VStack(spacing: 9) {
+            Image(systemName: hasAccounts ? "tray" : "person.crop.circle.badge.plus")
+                .font(.system(size: 27))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(hasAccounts ? "No notifications" : "No accounts connected")
+                .font(.headline)
+            if !hasAccounts, let openSettings {
+                Button("Connect an account", action: openSettings)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var hasSingleAccountScope: Bool {
+        if case .account = scope { return true }
+        if case .provider(let id) = scope { return store.accounts.filter { $0.id.providerID == id }.count == 1 }
+        return false
+    }
+
+    private var footer: some View {
+        HStack {
+            Text(data.syncStatus(in: scope, locale: locale))
+                .foregroundStyle(.secondary)
+                .font(.caption)
+                .lineLimit(1)
+            Spacer()
+        }
+        .padding(.horizontal, 4)
+        .frame(minHeight: 24)
+    }
+
+    private func update(_ value: InboxData) {
+        data = value
+        switch scope {
+        case .provider(let id) where store.provider(id) == nil:
+            scope = .all
+        case .account(let id) where store.account(id) == nil:
+            scope = .all
+        default:
+            if store.accounts.count <= 1 { scope = .all }
+        }
+        let presentation = store.inbox(in: scope, reason: filter.reason, grouping: grouping)
+        grouping = presentation.mode
+        let activeAccounts = Set(store.accounts.map(\.id))
+        collapsed = collapsed.filter { identity in
+            switch identity {
+            case .account(let id), .dimension(let id, _, _), .ungrouped(let id, _): activeAccounts.contains(id)
+            case .provider(let id): store.provider(id) != nil
+            case .timeline: false
+            }
+        }
+    }
+}

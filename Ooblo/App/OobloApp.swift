@@ -25,14 +25,21 @@ enum OobloApp {
 @MainActor
 private final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBar: MenuBarController?
+    #if DEBUG
+        private let demo = CommandLine.arguments.contains("--menu-bar-demo") ? MenuBarDemo() : nil
+    #endif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let menuBar = MenuBarController { [weak self] in
+            #if DEBUG
+                if let demo = self?.demo {
+                    return NSHostingController(rootView: MenuBarDemoPanel(demo: demo))
+                }
+            #endif
+            return NSHostingController(rootView: InboxView())
+        }
         #if DEBUG
-            let demo = CommandLine.arguments.contains("--menu-bar-demo") ? MenuBarDemo() : nil
-            let menuBar = MenuBarController { NSHostingController(rootView: InboxPlaceholder(demo: demo)) }
             demo?.menuBar = menuBar
-        #else
-            let menuBar = MenuBarController { NSHostingController(rootView: InboxPlaceholder()) }
         #endif
         self.menuBar = menuBar
     }
@@ -43,27 +50,23 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-struct InboxPlaceholder: View {
-    #if DEBUG
-        var demo: MenuBarDemo?
-    #endif
+#if DEBUG
+    private struct MenuBarDemoPanel: View {
+        let demo: MenuBarDemo
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Ooblo").font(.headline)
-            Text("No accounts connected").foregroundStyle(.secondary)
-            #if DEBUG
-                if let demo {
-                    MenuBarDemoControls(demo: demo)
+        var body: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Ooblo").font(.headline)
+                Text("No accounts connected").foregroundStyle(.secondary)
+                MenuBarDemoControls(demo: demo)
+                Divider()
+                HStack {
+                    Spacer()
+                    Button("Quit Ooblo") { NSApp.terminate(nil) }.keyboardShortcut("q")
                 }
-            #endif
-            Divider()
-            HStack {
-                Spacer()
-                Button("Quit Ooblo") { NSApp.terminate(nil) }.keyboardShortcut("q")
             }
+            .padding(16)
+            .frame(width: 400)
         }
-        .padding(16)
-        .frame(width: 400)
     }
-}
+#endif

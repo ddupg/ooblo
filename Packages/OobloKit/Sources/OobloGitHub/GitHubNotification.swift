@@ -59,10 +59,19 @@ struct GitHubNotification: Decodable {
         case "review_requested": mappedReason = .reviewRequested
         default: mappedReason = .other(reason)
         }
+        let link = subject.webURL(in: repository)
+        let symbol: String?
+        switch subject.type {
+        case "PullRequest": symbol = "arrow.triangle.branch"
+        case "Issue": symbol = "circle.circle"
+        default: symbol = nil
+        }
         return InboxNotification(
             id: NotificationID(accountID: accountID, remoteID: id),
             title: subject.title,
-            url: subject.webURL(in: repository),
+            url: link,
+            reference: link.map { "#" + $0.lastPathComponent },
+            symbolName: symbol,
             updatedAt: updatedAt,
             reason: mappedReason,
             isUnread: unread,

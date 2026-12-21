@@ -93,6 +93,7 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
     #expect(group.descriptor?.title == "demo/renamed")
     let rows = group.notificationIDs.compactMap(store.notification)
     #expect(rows.map(\.reason) == [.mention, .reviewRequested])
+    #expect(rows.map(\.reference) == ["#7", "#7"])
     #expect(
         rows.map { $0.url?.absoluteString } == [
             "https://github.com/demo/renamed/pull/7", "https://github.com/demo/old/issues/7",
