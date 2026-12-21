@@ -1,3 +1,202 @@
+import Foundation
+import OobloCore
 import Testing
 
 @testable import OobloGitHub
+
+private actor HTTPStub {
+    struct Reply: Sendable {
+        let status: Int
+        var headers: [String: String] = [:]
+        var body = ""
+    }
+
+    private var replies: [Reply]
+    private(set) var requests: [URLRequest] = []
+
+    init(_ replies: [Reply]) {
+        self.replies = replies
+    }
+
+    nonisolated var transport: GitHubClient.Transport {
+        { try await self.send($0) }
+    }
+
+    private func send(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
+        requests.append(request)
+        let reply = try #require(replies.first)
+        replies.removeFirst()
+        let url = try #require(request.url)
+        return (
+            Data(reply.body.utf8),
+            try #require(
+                HTTPURLResponse(
+                    url: url, statusCode: reply.status, httpVersion: nil,
+                    headerFields: reply.headers))
+        )
+    }
+}
+
+private func user(_ id: Int = 10, login: String = "octocat", scopes: String = "notifications") -> HTTPStub.Reply {
+    HTTPStub.Reply(status: 200, headers: ["X-OAuth-Scopes": scopes], body: #"{"id":\#(id),"login":"\#(login)"}"#)
+}
+
+private func item(
+    id: String, name: String, reason: String, updated: Int, isPull: Bool, unread: Bool = true
+) -> String {
+    let subjectType = isPull ? "PullRequest" : "Issue"
+    let route = isPull ? "pulls" : "issues"
+    return """
+        {"id":"\(id)","reason":"\(reason)","unread":\(unread),"updated_at":"2026-01-02T03:04:\(updated)Z",
+         "repository":{"id":42,"full_name":"demo/\(name)","html_url":"https://github.com/demo/\(name)"},
+         "subject":{"title":"Thread \(id)","type":"\(subjectType)","url":"https://api.github.com/repos/demo/\(name)/\(route)/7"}}
+        """
+}
+
+private let nextPage = "https://api.github.com/notifications?all=true&is_done=false&per_page=100&page=2"
+private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
+
+@Test func usesStableUserIdentityAndChecksScope() async throws {
+    let fixture = HTTPStub([user(), user(login: "renamed", scopes: "repo, read:user"), user(scopes: "read:user")])
+    let before = try await GitHubSession.authenticate(token: " synthetic ", transport: fixture.transport)
+    let after = try await GitHubSession.authenticate(token: "replacement", transport: fixture.transport)
+    #expect(before.account.id == after.account.id)
+    #expect(after.account.name == "renamed")
+    #expect(await fixture.requests.first?.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic")
+    await #expect(throws: GitHubError.missingNotificationsScope) {
+        try await GitHubSession.authenticate(token: "wrong-scope", transport: fixture.transport)
+    }
+}
+
+@Test func appliesAllPagesAndRetainsSnapshotOn304() async throws {
+    let pull = item(id: "11", name: "renamed", reason: "team_mention", updated: 55, isPull: true)
+    let issue = item(id: "12", name: "old", reason: "review_requested", updated: 51, isPull: false, unread: false)
+    let fixture = HTTPStub([
+        user(),
+        .init(
+            status: 200,
+            headers: ["Link": "<\(nextPage)>; rel=\"next\"", "Last-Modified": lastModified, "X-Poll-Interval": "93"],
+            body: "[\(pull)]"),
+        .init(status: 200, body: "[\(issue),\(pull)]"),
+        .init(status: 304, headers: ["X-Poll-Interval": "120"]),
+    ])
+    let session = try await GitHubSession.authenticate(token: "octocat-token", transport: fixture.transport)
+    var store = NotificationStore()
+    let registration = store.register(session.account, provider: session.provider)
+    let snapshot = try await session.sync(validator: "previous")
+    let applied = store.apply(snapshot, to: registration)
+    #expect(applied)
+    #expect(snapshot.validator == lastModified)
+    #expect(snapshot.pollInterval == .seconds(93))
+    let group = try #require(store.inbox().groups.first)
+    #expect(group.descriptor?.id == "42")
+    #expect(group.descriptor?.title == "demo/renamed")
+    let rows = group.notificationIDs.compactMap(store.notification)
+    #expect(rows.map(\.reason) == [.mention, .reviewRequested])
+    #expect(
+        rows.map { $0.url?.absoluteString } == [
+            "https://github.com/demo/renamed/pull/7", "https://github.com/demo/old/issues/7",
+        ])
+    #expect(store.unreadSummary().total == 1)
+
+    let unchanged = try await session.sync(validator: snapshot.validator)
+    let reused = store.apply(unchanged, to: registration)
+    #expect(reused)
+    #expect(store.unreadSummary().total == 1)
+    #expect(unchanged.pollInterval == .seconds(120))
+    #expect(unchanged.validator == lastModified)
+    let requests = await fixture.requests
+    #expect(requests[1].value(forHTTPHeaderField: "If-Modified-Since") == "previous")
+    #expect(requests[2].url?.absoluteString == nextPage)
+    #expect(requests[2].value(forHTTPHeaderField: "If-Modified-Since") == nil)
+    #expect(requests[3].value(forHTTPHeaderField: "If-Modified-Since") == lastModified)
+}
+
+@Test func failsTheWholeSyncWhenALaterPageFails() async throws {
+    let fixture = HTTPStub([
+        user(), .init(status: 200, headers: ["Link": "<\(nextPage)>; rel=\"next\""], body: "[]"), .init(status: 502),
+    ])
+    let session = try await GitHubSession.authenticate(token: "test-token", transport: fixture.transport)
+    await #expect(throws: GitHubError.httpStatus(502)) {
+        try await session.sync(validator: nil)
+    }
+}
+
+@Test func rejectsCrossOriginAndCyclicPagination() async throws {
+    let fixture = HTTPStub([
+        user(),
+        .init(status: 200, headers: ["Link": "<https://example.com/notifications?page=2>; rel=\"next\""], body: "[]"),
+        .init(status: 200, headers: ["Link": "<\(nextPage)>; rel=\"next\""], body: "[]"),
+        .init(status: 200, headers: ["Link": "<\(nextPage)>; rel=\"next\""], body: "[]"),
+    ])
+    let session = try await GitHubSession.authenticate(token: "test-token", transport: fixture.transport)
+    for _ in 0..<2 {
+        await #expect(throws: GitHubError.invalidPagination) {
+            try await session.sync(validator: nil)
+        }
+    }
+    #expect(await fixture.requests.count == 4)
+}
+
+@Test func distinguishesAuthenticationRateLimitAndPermissionErrors() async throws {
+    let fixture = HTTPStub([
+        user(),
+        .init(status: 401),
+        .init(status: 403, headers: ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "2000000000"]),
+        .init(status: 403, body: #"{"message":"You have exceeded a secondary rate limit."}"#),
+        .init(status: 403),
+    ])
+    let session = try await GitHubSession.authenticate(token: "test-token", transport: fixture.transport)
+    await #expect(throws: ProviderSessionError.authenticationRequired) {
+        try await session.sync(validator: nil)
+    }
+    await #expect(throws: ProviderSessionError.rateLimited(retryAt: Date(timeIntervalSince1970: 2_000_000_000))) {
+        try await session.sync(validator: nil)
+    }
+    await #expect(throws: ProviderSessionError.rateLimited(retryAt: nil)) {
+        try await session.sync(validator: nil)
+    }
+    await #expect(throws: GitHubError.httpStatus(403)) {
+        try await session.sync(validator: nil)
+    }
+}
+
+@Test func writesOnlyExactThreadsWithTheirOwnAccountCredentials() async throws {
+    let thread = item(id: "11", name: "shared", reason: "mention", updated: 55, isPull: true)
+    let fixture = HTTPStub([
+        user(), user(20, login: "other"), .init(status: 200, body: "[\(thread)]"),
+        .init(status: 200, body: "[\(thread)]"),
+        .init(status: 205), .init(status: 404), .init(status: 304),
+    ])
+    let first = try await GitHubSession.authenticate(token: "first", transport: fixture.transport)
+    let second = try await GitHubSession.authenticate(token: "second", transport: fixture.transport)
+    var store = NotificationStore()
+    let firstRegistration = store.register(first.account, provider: first.provider)
+    let secondRegistration = store.register(second.account, provider: second.provider)
+    store.apply(try await first.sync(validator: nil), to: firstRegistration)
+    store.apply(try await second.sync(validator: nil), to: secondRegistration)
+    #expect(store.inbox().groups.count == 2)
+    let id = NotificationID(accountID: first.account.id, remoteID: "11")
+    let missing = NotificationID(accountID: first.account.id, remoteID: "12")
+    let foreign = NotificationID(accountID: second.account.id, remoteID: "11")
+    let invalid = NotificationID(accountID: first.account.id, remoteID: "../")
+    let results = await first.perform(.markRead, on: [id, missing, foreign, invalid])
+    try #require(results[id]).get()
+    #expect(throws: GitHubError.httpStatus(404)) { try #require(results[missing]).get() }
+    #expect(throws: ProviderSessionError.wrongAccount) { try #require(results[foreign]).get() }
+    #expect(throws: GitHubError.invalidThreadID) { try #require(results[invalid]).get() }
+    store.applyMarkReadResults(results, to: firstRegistration)
+    #expect(store.unreadSummary().total == 1)
+    #expect(store.notification(foreign)?.isUnread == true)
+
+    try #require(await second.perform(.markRead, on: [foreign])[foreign]).get()
+    let writes = await fixture.requests.filter { $0.httpMethod == "PATCH" }
+    #expect(
+        writes.compactMap { $0.url?.path } == [
+            "/notifications/threads/11", "/notifications/threads/12", "/notifications/threads/11",
+        ])
+    #expect(
+        writes.compactMap { $0.value(forHTTPHeaderField: "Authorization") } == [
+            "Bearer first", "Bearer first", "Bearer second",
+        ])
+}
