@@ -8,21 +8,26 @@ struct InboxView: View {
     @State private var filter = Filter.all
     @State private var grouping = GroupingMode.default
     @State private var collapsed: Set<NotificationGroup.ID> = []
+    @State private var reading = InboxReadState()
+    @State private var isConfirming = false
 
     private let updates: (() async -> AsyncStream<InboxData>)?
     private let refresh: ((InboxScope) -> Void)?
     private let openSettings: (() -> Void)?
+    private let markRead: InboxReadState.Submit?
 
     init(
         data: InboxData = InboxData(store: NotificationStore()),
         updates: (() async -> AsyncStream<InboxData>)? = nil,
         refresh: ((InboxScope) -> Void)? = nil,
-        openSettings: (() -> Void)? = nil
+        openSettings: (() -> Void)? = nil,
+        markRead: InboxReadState.Submit? = nil
     ) {
         _data = State(initialValue: data)
         self.updates = updates
         self.refresh = refresh
         self.openSettings = openSettings
+        self.markRead = markRead
     }
 
     private var store: NotificationStore { data.store }
@@ -30,7 +35,12 @@ struct InboxView: View {
     var body: some View {
         let accounts = sortedAccounts
         let presentation = store.inbox(in: scope, reason: filter.reason, grouping: grouping)
-        VStack(spacing: 10) {
+        let visible = Set(presentation.groups.flatMap(\.notificationIDs))
+        let selected = eligibleReadIDs(reading.selected, in: visible)
+        let retry = eligibleReadIDs(reading.failed, in: visible)
+        let canSubmit = markRead != nil && data.sync?.isOnline != false && !reading.isSubmitting
+        let receiveRead: ((Set<NotificationID>) -> Void)? = markRead == nil ? nil : { submitRead($0, visible: visible) }
+        return VStack(spacing: 10) {
             toolbar(accounts: accounts, presentation: presentation)
             if !accounts.isEmpty {
                 filters(summary: store.unreadSummary(in: scope))
@@ -41,13 +51,32 @@ struct InboxView: View {
                 InboxRows(
                     store: store, presentation: presentation,
                     showAccounts: accounts.count > 1 && !hasSingleAccountScope,
-                    collapsed: $collapsed)
+                    collapsed: $collapsed, reading: reading, readEnabled: canSubmit,
+                    submitRead: receiveRead,
+                    confirmRead: { ids in
+                        reading.confirmation = eligibleReadIDs(ids, in: visible)
+                        isConfirming = !reading.confirmation.isEmpty
+                    })
             }
             Divider()
-            footer
+            if let receiveRead, !accounts.isEmpty {
+                InboxReadFooter(
+                    state: reading, syncStatus: data.syncStatus(in: scope, locale: locale), selected: selected,
+                    retry: retry, names: accountNames, canSubmit: canSubmit, onSubmit: receiveRead)
+            } else {
+                footer
+            }
         }
         .padding(12)
         .frame(width: 414, height: 548)
+        .onChange(of: scope) { reading.cancelSelection() }
+        .onChange(of: filter) { reading.cancelSelection() }
+        .confirmationDialog("Mark notifications as read?", isPresented: $isConfirming, titleVisibility: .visible) {
+            Button("Mark as read") { submitRead(reading.confirmation, visible: visible) }
+            Button("Cancel", role: .cancel) { reading.confirmation.removeAll() }
+        } message: {
+            Text("\(reading.confirmation.count) notifications in this group and filter")
+        }
         .task {
             guard let updates else { return }
             for await value in await updates() {
@@ -62,6 +91,61 @@ struct InboxView: View {
             if order != .orderedSame { return order == .orderedAscending }
             return ($0.id.providerID.rawValue, $0.id.stableID) < ($1.id.providerID.rawValue, $1.id.stableID)
         }
+    }
+
+    private var hasSingleAccountScope: Bool {
+        if case .account = scope { return true }
+        if case .provider(let id) = scope { return store.accounts.filter { $0.id.providerID == id }.count == 1 }
+        return false
+    }
+
+    private var footer: some View {
+        HStack {
+            Text(data.syncStatus(in: scope, locale: locale))
+                .foregroundStyle(.secondary)
+                .font(.caption)
+                .lineLimit(1)
+            Spacer()
+        }
+        .padding(.horizontal, 4)
+        .frame(minHeight: 24)
+    }
+
+    private func update(_ value: InboxData) {
+        data = value
+        switch scope {
+        case .provider(let id) where store.provider(id) == nil:
+            scope = .all
+        case .account(let id) where store.account(id) == nil:
+            scope = .all
+        default:
+            if store.accounts.count <= 1 { scope = .all }
+        }
+        let presentation = store.inbox(in: scope, reason: filter.reason, grouping: grouping)
+        grouping = presentation.mode
+        let activeAccounts = Set(store.accounts.map(\.id))
+        collapsed = collapsed.filter { identity in
+            switch identity {
+            case .account(let id), .dimension(let id, _, _), .ungrouped(let id, _): activeAccounts.contains(id)
+            case .provider(let id): store.provider(id) != nil
+            case .timeline: false
+            }
+        }
+    }
+}
+
+extension InboxView {
+    private var accountNames: [AccountID: String] {
+        Dictionary(uniqueKeysWithValues: store.accounts.map { ($0.id, $0.name) })
+    }
+
+    private func eligibleReadIDs(_ ids: Set<NotificationID>, in visible: Set<NotificationID>) -> Set<NotificationID> {
+        ids.intersection(visible).filter { store.notification($0)?.canMarkRead == true }
+    }
+
+    private func submitRead(_ ids: Set<NotificationID>, visible: Set<NotificationID>) {
+        guard let markRead else { return }
+        reading.submit(eligibleReadIDs(ids, in: visible), names: accountNames, using: markRead)
     }
 
     private func toolbar(accounts: [NotificationAccount], presentation: InboxPresentation) -> some View {
@@ -218,45 +302,5 @@ struct InboxView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var hasSingleAccountScope: Bool {
-        if case .account = scope { return true }
-        if case .provider(let id) = scope { return store.accounts.filter { $0.id.providerID == id }.count == 1 }
-        return false
-    }
-
-    private var footer: some View {
-        HStack {
-            Text(data.syncStatus(in: scope, locale: locale))
-                .foregroundStyle(.secondary)
-                .font(.caption)
-                .lineLimit(1)
-            Spacer()
-        }
-        .padding(.horizontal, 4)
-        .frame(minHeight: 24)
-    }
-
-    private func update(_ value: InboxData) {
-        data = value
-        switch scope {
-        case .provider(let id) where store.provider(id) == nil:
-            scope = .all
-        case .account(let id) where store.account(id) == nil:
-            scope = .all
-        default:
-            if store.accounts.count <= 1 { scope = .all }
-        }
-        let presentation = store.inbox(in: scope, reason: filter.reason, grouping: grouping)
-        grouping = presentation.mode
-        let activeAccounts = Set(store.accounts.map(\.id))
-        collapsed = collapsed.filter { identity in
-            switch identity {
-            case .account(let id), .dimension(let id, _, _), .ungrouped(let id, _): activeAccounts.contains(id)
-            case .provider(let id): store.provider(id) != nil
-            case .timeline: false
-            }
-        }
     }
 }

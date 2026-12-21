@@ -32,7 +32,9 @@ private actor ControlledSession: ProviderSession {
     let account: NotificationAccount
     let provider = StubProvider.grouped
     private var responses: [CheckedContinuation<NotificationSyncResult, any Error>] = []
+    private var writeResponses: [CheckedContinuation<NotificationActionResults, Never>] = []
     private(set) var validators: [String?] = []
+    private(set) var writes: [Set<NotificationID>] = []
 
     init(_ id: String) {
         account = StubProvider.account(id)
@@ -43,8 +45,14 @@ private actor ControlledSession: ProviderSession {
         return try await withCheckedThrowingContinuation { responses.append($0) }
     }
 
-    func perform(_ operation: NotificationOperation, on ids: Set<NotificationID>) -> NotificationActionResults {
-        [:]
+    func perform(_ operation: NotificationOperation, on ids: Set<NotificationID>) async -> NotificationActionResults {
+        writes.append(ids)
+        return await withCheckedContinuation { writeResponses.append($0) }
+    }
+
+    func resolveWrite(_ results: NotificationActionResults) throws {
+        _ = try #require(writeResponses.first)
+        writeResponses.removeFirst().resume(returning: results)
     }
 
     func resolve(_ result: Result<NotificationSyncResult, any Error>) throws {
@@ -52,10 +60,11 @@ private actor ControlledSession: ProviderSession {
         responses.removeFirst().resume(with: result)
     }
 
-    nonisolated func snapshot(at seconds: TimeInterval) throws -> NotificationSyncResult {
-        let item = StubProvider.item("shared", account: account, time: seconds)
+    nonisolated func snapshot(at seconds: TimeInterval, withNewThread: Bool = false) throws -> NotificationSyncResult {
+        var items = [StubProvider.item("shared", account: account, time: seconds)]
+        if withNewThread { items.append(StubProvider.item("new", account: account, time: seconds + 1)) }
         return NotificationSyncResult(
-            update: .snapshot(try StubProvider.snapshot(account, [item])),
+            update: .snapshot(try StubProvider.snapshot(account, items)),
             validator: "v\(seconds)", pollInterval: .seconds(10))
     }
 }
@@ -174,4 +183,80 @@ private func eventually(_ condition: () async -> Bool) async throws {
     await coordinator.setOnline(true)
     #expect(await coordinator.overview().mentionSequence == 1)
     continuation.finish()
+}
+
+@Test func writesWaitForTheirOwnPollAndOnlyApplyConfirmedIDs() async throws {
+    let timeline = TestTimeline()
+    let coordinator = NotificationCoordinator(clock: timeline.clock)
+    let first = ControlledSession("A")
+    let second = ControlledSession("B")
+    let firstID = NotificationID(accountID: first.account.id, remoteID: "shared")
+    let secondID = NotificationID(accountID: second.account.id, remoteID: "shared")
+    let new = NotificationID(accountID: first.account.id, remoteID: "new")
+    await coordinator.register(first)
+    await coordinator.register(second)
+    try await eventually { await first.validators.count == 1 }
+    try await eventually { await second.validators.count == 1 }
+    try await first.resolve(.success(try first.snapshot(at: 1)))
+    try await second.resolve(.success(try second.snapshot(at: 1)))
+    try await eventually { await coordinator.overview().unread.total == 2 }
+
+    timeline.advance(by: 10)
+    try await eventually { await first.validators.count == 2 }
+    try await eventually { await second.validators.count == 2 }
+    let mark = Task { await coordinator.markRead([firstID, secondID]) }
+    try await second.resolve(.success(NotificationSyncResult(update: .unchanged, validator: "v1.0")))
+    try await eventually { await second.writes == [[secondID]] }
+    #expect(await first.writes.isEmpty)
+    try await second.resolveWrite([secondID: .failure(URLError(.timedOut))])
+
+    try await first.resolve(.success(try first.snapshot(at: 1, withNewThread: true)))
+    try await eventually { await first.writes == [[firstID]] }
+    let repeated = Task { await coordinator.markRead([firstID]) }
+    try await first.resolveWrite([firstID: .success(()), new: .success(())])
+    try #require(await repeated.value[firstID]).get()
+    let results = await mark.value
+    try #require(results[firstID]).get()
+    #expect(throws: URLError.self) { try #require(results[secondID]).get() }
+    #expect(await first.writes.count == 1)
+    let snapshot = await coordinator.snapshot()
+    #expect(snapshot.notification(firstID)?.isUnread == false)
+    #expect(snapshot.notification(secondID)?.isUnread == true)
+    #expect(snapshot.notification(new)?.isUnread == true)
+
+    let retry = Task { await coordinator.markRead([secondID]) }
+    try await eventually { await second.writes == [[secondID], [secondID]] }
+    try await second.resolveWrite([secondID: .success(())])
+    try #require(await retry.value[secondID]).get()
+    #expect(await coordinator.overview().unread.total == 1)
+    timeline.advance(by: 10)
+    try await eventually { await first.validators.count == 3 }
+    try await eventually { await second.validators.count == 3 }
+    #expect(await first.validators.last == .some(nil))
+    #expect(await second.validators.last == .some(nil))
+    try await first.resolve(.success(try first.snapshot(at: 2, withNewThread: true)))
+    try await second.resolve(.success(try second.snapshot(at: 2)))
+}
+
+@Test func removingAnAccountInvalidatesAnInflightWrite() async throws {
+    let timeline = TestTimeline()
+    let coordinator = NotificationCoordinator(clock: timeline.clock)
+    let old = ControlledSession("A")
+    let replacement = ControlledSession("A")
+    let id = NotificationID(accountID: old.account.id, remoteID: "shared")
+    await coordinator.register(old)
+    try await eventually { await old.validators.count == 1 }
+    try await old.resolve(.success(try old.snapshot(at: 1)))
+    try await eventually { await coordinator.overview().unread.total == 1 }
+    let mark = Task { await coordinator.markRead([id]) }
+    try await eventually { await old.writes == [[id]] }
+    await coordinator.removeAccount(old.account.id)
+    await coordinator.register(replacement)
+    try await old.resolveWrite([id: .success(())])
+    let outcome = try #require(await mark.value[id])
+    #expect(throws: MarkReadError.accountUnavailable) { try outcome.get() }
+    try await eventually { await replacement.validators.count == 1 }
+    try await replacement.resolve(.success(try replacement.snapshot(at: 1)))
+    try await eventually { await coordinator.overview().unread.total == 1 }
+    #expect(await coordinator.snapshot().notification(id)?.isUnread == true)
 }
