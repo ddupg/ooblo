@@ -221,3 +221,46 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
             "/user", "/user", "/notifications", "/notifications/threads/11",
         ])
 }
+
+@Test func authenticatedInboxRoutesFilteredReadAndRetryAcrossAccounts() async throws {
+    let shared = item(id: "11", name: "shared", reason: "mention", updated: 55, isPull: true)
+    let review = item(id: "12", name: "shared", reason: "review_requested", updated: 51, isPull: true)
+    let workHTTP = HTTPStub([
+        user(), .init(status: 200, headers: ["Link": "<\(nextPage)>; rel=\"next\""], body: "[\(shared)]"),
+        .init(status: 200, body: "[\(review)]"), .init(status: 205),
+    ])
+    let personalHTTP = HTTPStub([
+        user(20, login: "personal"), .init(status: 200, body: "[\(shared)]"), .init(status: 502), .init(status: 205),
+    ])
+    let work = try await GitHubSession.authenticate(token: "work-token", transport: workHTTP.transport)
+    let personal = try await GitHubSession.authenticate(token: "personal-token", transport: personalHTTP.transport)
+    let coordinator = NotificationCoordinator()
+    await coordinator.register(work)
+    await coordinator.register(personal)
+    let deadline = ContinuousClock.now + .seconds(2)
+    while await coordinator.overview().unread.total != 3 {
+        try #require(ContinuousClock.now < deadline)
+        try await Task.sleep(for: .milliseconds(1))
+    }
+
+    let initial = await coordinator.snapshot()
+    let allMentions = initial.inbox(reason: .mention)
+    #expect(allMentions.groups.count == 2)
+    let ids = Set(allMentions.groups.flatMap(\.notificationIDs))
+    #expect(Set(initial.inbox(reason: .mention, grouping: .timeline).groups.flatMap(\.notificationIDs)) == ids)
+    #expect(initial.unreadSummary(in: .account(work.account.id)).total == 2)
+    #expect(initial.unreadSummary(in: .account(personal.account.id)).total == 1)
+    let workID = NotificationID(accountID: work.account.id, remoteID: "11")
+    let personalID = NotificationID(accountID: personal.account.id, remoteID: "11")
+    #expect(initial.notification(workID)?.url?.absoluteString == "https://github.com/demo/shared/pull/7")
+
+    let outcomes = await coordinator.markRead(ids)
+    try #require(outcomes[workID]).get()
+    #expect(throws: GitHubError.httpStatus(502)) { try #require(outcomes[personalID]).get() }
+    #expect(await coordinator.overview().unread.total == 2)
+    try #require(await coordinator.markRead([personalID])[personalID]).get()
+    #expect(await coordinator.overview().unread.total == 1)
+    #expect(await coordinator.snapshot().inbox(reason: .reviewRequested).groups.first?.unreadCount == 1)
+    #expect(await workHTTP.requests.filter { $0.httpMethod == "PATCH" }.count == 1)
+    #expect(await personalHTTP.requests.filter { $0.httpMethod == "PATCH" }.count == 2)
+}

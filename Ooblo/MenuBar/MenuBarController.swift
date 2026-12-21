@@ -119,6 +119,13 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         }
     }
 
+    #if OOBLO_BENCHMARK
+        func openBenchmarkPopover() -> Bool {
+            if popover == nil { togglePopover() }
+            return popover?.isShown == true
+        }
+    #endif
+
     func closePopover() {
         popover?.close()
     }
