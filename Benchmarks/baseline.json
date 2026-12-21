@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "started_at_utc": "2026-12-21T11:57:14+00:00",
+  "hardware": {
+    "model": "Mac14,10",
+    "cpu": "Apple M2 Pro",
+    "arch": "arm64",
+    "memory_bytes": 34359738368
+  },
+  "macos": {
+    "version": "15.7.1",
+    "build": "24G231"
+  },
+  "build": {
+    "configuration": "Release",
+    "compilation_condition": "OOBLO_BENCHMARK",
+    "xcode": [
+      "Xcode 26.3",
+      "Build version 17C529"
+    ],
+    "version": "0.1.0",
+    "build_number": "1",
+    "git_head": "a96477b01469069c5bdb702fe9177bcadf0e1f11",
+    "git_dirty": true,
+    "executable_sha256": "3c60b931e4028d564a5570c372fb63fa6f17a72a78498db054f8a3f26af41037"
+  },
+  "sampling": {
+    "method": "proc_pid_rusage(RUSAGE_INFO_V0), external per-PID snapshots, CPU ticks scaled with mach_timebase_info",
+    "warmup_seconds": 10,
+    "requested_sample_seconds": 60,
+    "interval_seconds": 1,
+    "features": [
+      "AppKit event loop",
+      "in-memory JSON snapshot in fixture workloads"
+    ]
+  },
+  "workloads": [
+    {
+      "workload": "empty",
+      "notifications": null,
+      "accounts": 0,
+      "sample_seconds": 60.004428,
+      "sample_count": 61,
+      "mean_footprint_bytes": 6636723,
+      "single_core_cpu_percent": 0.001554,
+      "interrupt_wakeups": 3,
+      "package_idle_wakeups": 0
+    },
+    {
+      "workload": "0",
+      "notifications": 0,
+      "accounts": 0,
+      "fixture_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "sample_seconds": 60.00494,
+      "sample_count": 61,
+      "mean_footprint_bytes": 7204306,
+      "single_core_cpu_percent": 0.006283,
+      "interrupt_wakeups": 4,
+      "package_idle_wakeups": 0
+    },
+    {
+      "workload": "100",
+      "notifications": 100,
+      "accounts": 2,
+      "fixture_sha256": "b7ce221a33e526699bb864bae98a85e699d46e9423c7b9de919b3c0f12bdd9d5",
+      "sample_seconds": 60.00352,
+      "sample_count": 61,
+      "mean_footprint_bytes": 7403465,
+      "single_core_cpu_percent": 0.003066,
+      "interrupt_wakeups": 3,
+      "package_idle_wakeups": 0
+    },
+    {
+      "workload": "1000",
+      "notifications": 1000,
+      "accounts": 2,
+      "fixture_sha256": "c920b4817e295b50acf6cd9801ac2ea24767fbb2d79a51543f50512b489c407e",
+      "sample_seconds": 60.004949,
+      "sample_count": 61,
+      "mean_footprint_bytes": 8485646,
+      "single_core_cpu_percent": 0.004099,
+      "interrupt_wakeups": 3,
+      "package_idle_wakeups": 0
+    }
+  ]
+}
