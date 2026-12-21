@@ -1,0 +1,251 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0B1000000000000000000002 /* OobloCore in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = 0B1000000000000000000001 /* OobloCore */;
+		};
+		0B1000000000000000000004 /* OobloGitHub in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = 0B1000000000000000000003 /* OobloGitHub */;
+		};
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0B1000000000000000000005 /* Ooblo.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = Ooblo.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		0B1000000000000000000006 /* Ooblo */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Ooblo;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		0B1000000000000000000007 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0B1000000000000000000002 /* OobloCore in Frameworks */,
+				0B1000000000000000000004 /* OobloGitHub in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0B100000000000000000000B /* Main group */ = {
+			isa = PBXGroup;
+			children = (
+				0B1000000000000000000006 /* Ooblo */,
+				0B100000000000000000000A /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		0B100000000000000000000A /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				0B1000000000000000000005 /* Ooblo.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0B100000000000000000000D /* Ooblo target */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0B100000000000000000000C /* Target configurations */;
+			buildPhases = (
+				0B1000000000000000000009 /* Sources */,
+				0B1000000000000000000007 /* Frameworks */,
+				0B1000000000000000000008 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				0B1000000000000000000006 /* Ooblo */,
+			);
+			name = Ooblo;
+			packageProductDependencies = (
+				0B1000000000000000000001 /* OobloCore */,
+				0B1000000000000000000003 /* OobloGitHub */,
+			);
+			productName = Ooblo;
+			productReference = 0B1000000000000000000005 /* Ooblo.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		0B1000000000000000000010 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastSwiftUpdateCheck = 2630;
+				LastUpgradeCheck = 2630;
+			};
+			buildConfigurationList = 0B100000000000000000000E /* Project configurations */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 0B100000000000000000000B /* Main group */;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				0B100000000000000000000F /* OobloKit */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 0B100000000000000000000A /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0B100000000000000000000D /* Ooblo target */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0B1000000000000000000008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0B1000000000000000000009 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		0B1000000000000000000011 /* Project Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		0B1000000000000000000012 /* Project Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		0B1000000000000000000013 /* Target Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				EXCLUDED_SOURCE_FILE_NAMES = ".gitkeep";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSUIElement = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.ddupg.Ooblo;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		0B1000000000000000000014 /* Target Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				EXCLUDED_SOURCE_FILE_NAMES = ".gitkeep";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSUIElement = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.ddupg.Ooblo;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0B100000000000000000000E /* Project configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0B1000000000000000000011 /* Project Debug */,
+				0B1000000000000000000012 /* Project Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0B100000000000000000000C /* Target configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0B1000000000000000000013 /* Target Debug */,
+				0B1000000000000000000014 /* Target Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		0B100000000000000000000F /* OobloKit */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/OobloKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0B1000000000000000000001 /* OobloCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OobloCore;
+		};
+		0B1000000000000000000003 /* OobloGitHub */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OobloGitHub;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 0B1000000000000000000010 /* Project object */;
+}
