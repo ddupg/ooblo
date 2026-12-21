@@ -9,14 +9,62 @@ permissions:
   contents: read
 
 jobs:
-  check:
-    runs-on: macos-15
-    timeout-minutes: 15
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.paths.outputs.docs_only }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed paths
+        id: paths
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          refs=("$BASE_SHA" "$HEAD_SHA")
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            refs=("$BASE_SHA...$HEAD_SHA")
+          fi
+
+          docs_only=false
+          changed_paths="$RUNNER_TEMP/changed-paths"
+          # Include both paths of a rename. Build if the diff is unavailable.
+          if git diff --name-only --no-renames -z "${refs[@]}" -- > "$changed_paths"; then
+            docs_only=true
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                docs/*|AGENTS.md|*/AGENTS.md|README.md|*/README.md|CONTRIBUTING.md) ;;
+                *) docs_only=false; break ;;
+              esac
+            done < "$changed_paths"
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
+  check:
+    # Keep the required check reporting a result even if path classification fails.
+    if: ${{ always() }}
+    needs: changes
+    runs-on: ${{ needs.changes.outputs.docs_only == 'false' && 'macos-15' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - name: Require a change classification
+        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.docs_only == '' }}
+        run: |
+          echo "::error::Could not classify the changed paths."
+          exit 1
+      - name: Skip Swift checks for documentation-only changes
+        if: ${{ needs.changes.outputs.docs_only == 'true' }}
+        run: echo "Only documentation changed."
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: ${{ needs.changes.outputs.docs_only == 'false' }}
+        with:
           persist-credentials: false
       - name: Lint Swift, test OobloKit, and build Ooblo
+        if: ${{ needs.changes.outputs.docs_only == 'false' }}
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
         run: ./scripts/check.sh
