@@ -21,10 +21,10 @@ jobs:
           persist-credentials: false
       - name: Lint Swift, test OobloKit, and build Ooblo
         env:
-          PUSH_BEFORE: ${{ github.event.before }}
+          BASE_REF: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
         run: |
           # On a PR, checkout uses the test merge commit. Its first parent is the base.
-          if git diff --quiet --no-renames "${PUSH_BEFORE:-HEAD^1}" HEAD -- \
+          if git diff --quiet --no-renames "$BASE_REF" HEAD -- \
             ':(exclude,glob)docs/**' \
             ':(exclude,glob)**/AGENTS.md' \
             ':(exclude,glob)**/README.md' \
