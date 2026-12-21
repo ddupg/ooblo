@@ -3,7 +3,7 @@ import OobloCore
 
 /// A GitHub.com connection authenticated with a classic personal access token.
 /// The minimum scope is `notifications`. The caller owns credential persistence.
-public struct GitHubSession: ProviderSession {
+public actor GitHubSession: ProviderSession {
     static let repositoryGroupingID = "repository"
 
     public static let definition = ProviderDefinition(
@@ -14,9 +14,16 @@ public struct GitHubSession: ProviderSession {
         ]
     )
 
-    public let account: NotificationAccount
-    public var provider: ProviderDefinition { Self.definition }
+    public nonisolated let account: NotificationAccount
+    public nonisolated var provider: ProviderDefinition { Self.definition }
     private let client: GitHubClient
+    private var isVerified: Bool
+
+    private init(account: NotificationAccount, client: GitHubClient, isVerified: Bool) {
+        self.account = account
+        self.client = client
+        self.isVerified = isVerified
+    }
 
     public static func authenticate(token: String) async throws -> Self {
         try await authenticate(token: token, transport: GitHubClient.transport(using: httpSession))
@@ -32,11 +39,34 @@ public struct GitHubSession: ProviderSession {
     }()
 
     static func authenticate(token: String, transport: @escaping GitHubClient.Transport) async throws -> Self {
-        let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let client = try makeClient(token, transport: transport)
+        let account = try await verifiedAccount(using: client)
+        return Self(account: account, client: client, isVerified: true)
+    }
+
+    /// Restore Keychain metadata while offline. Validate the token against that identity before use.
+    public static func restore(_ account: NotificationAccount, token: String) throws -> Self {
+        try restore(account, token: token, transport: GitHubClient.transport(using: httpSession))
+    }
+
+    static func restore(
+        _ account: NotificationAccount, token: String, transport: @escaping GitHubClient.Transport
+    ) throws -> Self {
+        guard account.id.providerID == definition.id else { throw ProviderSessionError.wrongAccount }
+        return Self(account: account, client: try makeClient(token, transport: transport), isVerified: false)
+    }
+
+    private static func makeClient(
+        _ input: String, transport: @escaping GitHubClient.Transport
+    ) throws -> GitHubClient {
+        let token = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty, token.rangeOfCharacter(from: .controlCharacters) == nil else {
             throw ProviderSessionError.authenticationRequired
         }
-        let client = GitHubClient(token: token, transport: transport)
+        return GitHubClient(token: token, transport: transport)
+    }
+
+    private static func verifiedAccount(using client: GitHubClient) async throws -> NotificationAccount {
         let (data, response) = try await client.request(GitHubClient.origin.appending(path: "user"), accepting: [200])
         let scopes = (response.value(forHTTPHeaderField: "X-OAuth-Scopes") ?? "")
             .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -44,12 +74,23 @@ public struct GitHubSession: ProviderSession {
             throw GitHubError.missingNotificationsScope
         }
         let user = try JSONDecoder().decode(User.self, from: data)
-        let account = NotificationAccount(
+        return NotificationAccount(
             id: AccountID(providerID: definition.id, stableID: String(user.id)), name: user.login)
-        return Self(account: account, client: client)
+    }
+
+    private func verifyRestoredCredentials() async throws {
+        guard !isVerified else { return }
+        do {
+            let authenticated = try await Self.verifiedAccount(using: client)
+            guard account.id == authenticated.id else { throw ProviderSessionError.authenticationRequired }
+            isVerified = true
+        } catch GitHubError.missingNotificationsScope {
+            throw ProviderSessionError.authenticationRequired
+        }
     }
 
     public func sync(validator: String?) async throws -> NotificationSyncResult {
+        try await verifyRestoredCredentials()
         let endpoint = GitHubClient.origin.appending(path: "notifications")
         let firstPage = endpoint.appending(queryItems: [
             URLQueryItem(name: "all", value: "true"),
@@ -120,6 +161,7 @@ public struct GitHubSession: ProviderSession {
 
             let url = GitHubClient.origin.appending(path: "notifications/threads").appending(path: id.remoteID)
             do {
+                try await verifyRestoredCredentials()
                 _ = try await client.request(url, method: "PATCH", accepting: [205, 304])
                 results[id] = .success(())
             } catch {

@@ -54,3 +54,18 @@ extension InboxView {
         }
     }
 }
+extension InboxData {
+    static func updates(from coordinator: NotificationCoordinator) async -> AsyncStream<Self> {
+        let source = await coordinator.changes()
+        let (stream, continuation) = AsyncStream<Self>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let task = Task {
+            for await _ in source {
+                let state = await coordinator.inboxSnapshot()
+                continuation.yield(Self(store: state.store, sync: state.sync))
+            }
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
+    }
+}

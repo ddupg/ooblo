@@ -1,0 +1,142 @@
+import OobloCore
+import SwiftUI
+
+struct SettingsView: View {
+    let settings: AccountSettings
+    let notifications: SystemNotifications
+
+    @State private var accounts: [AccountID: AccountSyncState] = [:]
+    @State private var token = ""
+    @State private var editor: CredentialEditor?
+    @State private var removal: NotificationAccount?
+    @State private var confirmsRemoval = false
+    @State private var permissionMessage: String?
+
+    private enum CredentialEditor: Equatable {
+        case add
+        case reconnect(AccountID)
+
+        var account: AccountID? {
+            if case .reconnect(let id) = self { return id }
+            return nil
+        }
+    }
+
+    var body: some View {
+        @Bindable var preferences = notifications
+        return Form {
+            Section("GitHub accounts") {
+                ForEach(sortedAccounts) { account in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(account.name).fontWeight(.medium)
+                            Text(accountStatus(accounts[account.id]))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Reconnect…") { openEditor(.reconnect(account.id)) }
+                        Button("Disconnect…", role: .destructive) {
+                            removal = account
+                            confirmsRemoval = true
+                        }
+                    }
+                }
+                if let editor {
+                    credentialForm(editor)
+                } else {
+                    Button("Add GitHub account…", systemImage: "plus") { openEditor(.add) }
+                }
+                if let problem = settings.problem {
+                    Text(problem).foregroundStyle(.red)
+                }
+            }
+            .disabled(settings.isWorking)
+
+            Section("Notifications") {
+                Toggle("Show system notifications", isOn: $preferences.isEnabled)
+                    .onChange(of: preferences.isEnabled) { _, enabled in updateNotifications(enabled) }
+                if let permissionMessage {
+                    Text(permissionMessage).foregroundStyle(.secondary)
+                }
+            }
+
+            Button("Quit Ooblo") { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
+        }
+        .formStyle(.grouped)
+        .frame(minWidth: 490, minHeight: 350)
+        .task {
+            for await _ in await settings.updates() {
+                accounts = await settings.syncOverview().accounts
+            }
+        }
+        .confirmationDialog(
+            "Disconnect GitHub account?",
+            isPresented: $confirmsRemoval,
+            titleVisibility: .visible,
+            presenting: removal
+        ) { account in
+            Button("Disconnect \(account.name)", role: .destructive) {
+                Task { await settings.disconnect(account.id) }
+            }
+        } message: { account in
+            Text("Ooblo will remove the saved token and notifications for \(account.name).")
+        }
+    }
+
+    private var sortedAccounts: [NotificationAccount] {
+        settings.accounts.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private func openEditor(_ editor: CredentialEditor) {
+        token = ""
+        self.editor = editor
+    }
+
+    private func credentialForm(_ editor: CredentialEditor) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            SecureField("Classic personal access token", text: $token)
+                .textFieldStyle(.roundedBorder)
+            Link(
+                "Create a GitHub token with the notifications scope",
+                destination: URL(string: "https://github.com/settings/tokens/new?scopes=notifications")!)
+            HStack {
+                Button("Cancel") {
+                    token = ""
+                    self.editor = nil
+                }
+                Button(editor.account == nil ? "Connect" : "Reconnect") {
+                    let submitted = token
+                    token = ""
+                    Task {
+                        if await settings.connect(submitted, replacing: editor.account) {
+                            self.editor = nil
+                        }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+
+    private func accountStatus(_ status: AccountSyncState?) -> String {
+        switch status {
+        case .waiting: "Waiting to sync"
+        case .syncing: "Syncing…"
+        case .current: "Connected"
+        case .retrying: "Sync will retry"
+        case .authenticationRequired, nil: "Reconnect required"
+        }
+    }
+
+    private func updateNotifications(_ enabled: Bool) {
+        permissionMessage = nil
+        guard enabled else { return }
+        Task {
+            if !(await notifications.requestPermission()), notifications.isEnabled {
+                permissionMessage = "Allow notifications for Ooblo in System Settings."
+            }
+        }
+    }
+}

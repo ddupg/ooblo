@@ -201,3 +201,23 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
             "Bearer first", "Bearer first", "Bearer second",
         ])
 }
+
+@Test func restoredCredentialsMustMatchTheSavedAccountBeforeUse() async throws {
+    let fixture = HTTPStub([user(99), user(10), .init(status: 200, body: "[]"), .init(status: 205)])
+    let account = NotificationAccount(
+        id: AccountID(providerID: GitHubSession.definition.id, stableID: "10"), name: "Saved name")
+    let mismatched = try GitHubSession.restore(account, token: "other-account-token", transport: fixture.transport)
+    await #expect(throws: ProviderSessionError.authenticationRequired) {
+        try await mismatched.sync(validator: nil)
+    }
+    #expect(await fixture.requests.map { $0.url?.path } == ["/user"])
+
+    let matching = try GitHubSession.restore(account, token: "saved-token", transport: fixture.transport)
+    _ = try await matching.sync(validator: nil)
+    let id = NotificationID(accountID: account.id, remoteID: "11")
+    try #require(await matching.perform(.markRead, on: [id])[id]).get()
+    #expect(
+        await fixture.requests.map { $0.url?.path } == [
+            "/user", "/user", "/notifications", "/notifications/threads/11",
+        ])
+}
