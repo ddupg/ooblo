@@ -1,0 +1,13 @@
+cask "ooblo" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "@URL@"
+  name "Ooblo"
+  desc "Native menu bar inbox for GitHub notifications"
+  homepage "https://github.com/ddupg/ooblo"
+
+  depends_on macos: :sonoma
+
+  app "Ooblo.app"
+end
