@@ -35,6 +35,10 @@ public struct NotificationStore: Sendable {
         accountsByID[id.accountID]?.snapshot?.notifications[id]
     }
 
+    func snapshot(for account: AccountID) -> NotificationSnapshot? {
+        accountsByID[account]?.snapshot
+    }
+
     /// Start a registration. Replacing a session for the same account keeps its last snapshot.
     @discardableResult
     public mutating func register(_ account: NotificationAccount, provider: ProviderDefinition) -> Registration {

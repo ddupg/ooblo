@@ -1,0 +1,177 @@
+import Foundation
+import Testing
+
+@testable import OobloCore
+
+private final class TestTimeline: @unchecked Sendable {
+    private let lock = NSLock()
+    private var offset = Duration.zero
+
+    func advance(by seconds: Int) {
+        lock.withLock { offset += .seconds(seconds) }
+    }
+
+    private func now() -> Duration {
+        lock.withLock { offset }
+    }
+
+    var clock: PollingClock {
+        PollingClock(
+            now: { self.now() },
+            wallTime: { Date(timeIntervalSince1970: Double(self.now().components.seconds)) },
+            sleepUntil: { deadline in
+                while self.now() < deadline {
+                    // Only the test waiter uses real time. Deadline eligibility uses the manual timeline.
+                    try await Task.sleep(for: .milliseconds(1))
+                }
+            })
+    }
+}
+
+private actor ControlledSession: ProviderSession {
+    let account: NotificationAccount
+    let provider = StubProvider.grouped
+    private var responses: [CheckedContinuation<NotificationSyncResult, any Error>] = []
+    private(set) var validators: [String?] = []
+
+    init(_ id: String) {
+        account = StubProvider.account(id)
+    }
+
+    func sync(validator: String?) async throws -> NotificationSyncResult {
+        validators.append(validator)
+        return try await withCheckedThrowingContinuation { responses.append($0) }
+    }
+
+    func perform(_ operation: NotificationOperation, on ids: Set<NotificationID>) -> NotificationActionResults {
+        [:]
+    }
+
+    func resolve(_ result: Result<NotificationSyncResult, any Error>) throws {
+        _ = try #require(responses.first)
+        responses.removeFirst().resume(with: result)
+    }
+
+    nonisolated func snapshot(at seconds: TimeInterval) throws -> NotificationSyncResult {
+        let item = StubProvider.item("shared", account: account, time: seconds)
+        return NotificationSyncResult(
+            update: .snapshot(try StubProvider.snapshot(account, [item])),
+            validator: "v\(seconds)", pollInterval: .seconds(10))
+    }
+}
+
+private func eventually(_ condition: () async -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(2)
+    while !(await condition()) {
+        try #require(ContinuousClock.now < deadline)
+        try await Task.sleep(for: .milliseconds(1))
+    }
+}
+
+@Test func coalescesRefreshAndRespectsPollingAfterWakeAndReconnect() async throws {
+    let timeline = TestTimeline()
+    let coordinator = NotificationCoordinator(clock: timeline.clock, initiallyOnline: false)
+    let session = ControlledSession("A")
+    await coordinator.register(session)
+    await coordinator.refresh()
+    await coordinator.didWake()
+    #expect(await session.validators.isEmpty)
+
+    await coordinator.setOnline(true)
+    try await eventually { await session.validators.count == 1 }
+    await coordinator.refresh()
+    await coordinator.refresh()
+    try await session.resolve(.success(try session.snapshot(at: 1)))
+    try await eventually { await coordinator.overview().unread.total == 1 }
+
+    await coordinator.setOnline(false)
+    timeline.advance(by: 9)
+    await coordinator.didWake()
+    await coordinator.setOnline(true)
+    await coordinator.refresh()
+    #expect(await session.validators.count == 1)
+
+    timeline.advance(by: 1)
+    try await eventually { await session.validators.count == 2 }
+    #expect(await session.validators == [nil, "v1.0"])
+    try await session.resolve(.success(NotificationSyncResult(update: .unchanged, validator: "v1.0")))
+    try await eventually {
+        await coordinator.overview().accounts[session.account.id] == .current(Date(timeIntervalSince1970: 10))
+    }
+    #expect(await coordinator.overview().unread.total == 1)
+    #expect(await coordinator.overview().mentionSequence == 0)
+    await coordinator.removeAccount(session.account.id)
+    timeline.advance(by: 100)
+    await coordinator.didWake()
+    #expect(await session.validators.count == 2)
+}
+
+@Test func retryAndAuthenticationFailuresStayInTheirOwnAccount() async throws {
+    let timeline = TestTimeline()
+    let coordinator = NotificationCoordinator(clock: timeline.clock, maxConcurrentSyncs: 1)
+    let first = ControlledSession("A")
+    let second = ControlledSession("B")
+    await coordinator.register(first)
+    await coordinator.register(second)
+    try await eventually { await first.validators.count == 1 }
+    #expect(await second.validators.isEmpty)
+    try await first.resolve(.failure(ProviderSessionError.rateLimited(retryAt: Date(timeIntervalSince1970: 90))))
+    try await eventually { await second.validators.count == 1 }
+    try await second.resolve(.success(try second.snapshot(at: 1)))
+    try await eventually { await coordinator.overview().unread.total == 1 }
+    #expect(await coordinator.overview().accounts[first.account.id] == .retrying)
+
+    timeline.advance(by: 10)
+    try await eventually { await second.validators.count == 2 }
+    #expect(await first.validators.count == 1)
+    try await second.resolve(.failure(ProviderSessionError.authenticationRequired))
+    try await eventually { await coordinator.overview().accounts[second.account.id] == .authenticationRequired }
+    timeline.advance(by: 80)
+    try await eventually { await first.validators.count == 2 }
+    try await first.resolve(.failure(URLError(.timedOut)))
+    try await eventually { await coordinator.overview().accounts[first.account.id] == .retrying }
+    timeline.advance(by: 60)
+    try await eventually { await first.validators.count == 3 }
+    #expect(await second.validators.count == 2)
+    try await first.resolve(.success(try first.snapshot(at: 2)))
+    try await eventually { await coordinator.overview().unread.total == 2 }
+}
+
+@Test func removalFencesOldRequestsAndNewUpdatesNotifyOnce() async throws {
+    let timeline = TestTimeline()
+    let (activity, continuation) = AsyncStream<[InboxNotification]>.makeStream()
+    let coordinator = NotificationCoordinator(clock: timeline.clock) { _, items in
+        continuation.yield(items)
+    }
+    var iterator = activity.makeAsyncIterator()
+    let old = ControlledSession("A")
+    let replacement = ControlledSession("A")
+    await coordinator.register(old)
+    try await eventually { await old.validators.count == 1 }
+    await coordinator.removeAccount(old.account.id)
+    await coordinator.register(replacement)
+    try await old.resolve(.success(try old.snapshot(at: 200)))
+    try await eventually { await replacement.validators.count == 1 }
+    #expect(await coordinator.overview().unread.total == 0)
+    try await replacement.resolve(.success(try replacement.snapshot(at: 1)))
+    try await eventually { await coordinator.overview().unread.total == 1 }
+    #expect(await coordinator.overview().mentionSequence == 0)
+
+    timeline.advance(by: 10)
+    try await eventually { await replacement.validators.count == 2 }
+    try await replacement.resolve(.success(try replacement.snapshot(at: 2)))
+    try await eventually { await coordinator.overview().mentionSequence == 1 }
+    let delivered = await iterator.next()
+    #expect(delivered?.map(\.updatedAt) == [Date(timeIntervalSince1970: 2)])
+
+    timeline.advance(by: 10)
+    try await eventually { await replacement.validators.count == 3 }
+    await coordinator.setOnline(false)
+    try await replacement.resolve(.success(try replacement.snapshot(at: 2)))
+    try await eventually {
+        await coordinator.overview().accounts[replacement.account.id] == .current(Date(timeIntervalSince1970: 20))
+    }
+    await coordinator.setOnline(true)
+    #expect(await coordinator.overview().mentionSequence == 1)
+    continuation.finish()
+}
