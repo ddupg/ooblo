@@ -61,6 +61,8 @@ public struct InboxNotification: Identifiable, Sendable {
     public let id: NotificationID
     public let title: String
     public let url: URL?
+    public let reference: String?
+    public let symbolName: String?
     public let updatedAt: Date
     public let reason: NotificationReason
     public internal(set) var isUnread: Bool
@@ -71,6 +73,8 @@ public struct InboxNotification: Identifiable, Sendable {
         id: NotificationID,
         title: String,
         url: URL? = nil,
+        reference: String? = nil,
+        symbolName: String? = nil,
         updatedAt: Date,
         reason: NotificationReason,
         isUnread: Bool,
@@ -80,6 +84,8 @@ public struct InboxNotification: Identifiable, Sendable {
         self.id = id
         self.title = title
         self.url = url
+        self.reference = reference
+        self.symbolName = symbolName
         self.updatedAt = updatedAt
         self.reason = reason
         self.isUnread = isUnread
