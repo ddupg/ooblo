@@ -152,6 +152,10 @@ public actor NotificationCoordinator {
         return stream
     }
 
+    #if OOBLO_BENCHMARK
+        public var observationCount: Int { subscribers.count }
+    #endif
+
     private func removeSubscriber(_ id: UUID) {
         subscribers.removeValue(forKey: id)
     }
@@ -280,13 +284,6 @@ public actor NotificationCoordinator {
         if !activity.isEmpty { onActivity(connection.session.account, activity) }
     }
 }
-public enum MarkReadError: Error, Equatable {
-    case accountUnavailable
-    case notificationUnavailable
-    case offline
-    case inProgress
-}
-
 extension NotificationCoordinator {
     /// Freeze and validate all submitted IDs before any account begins a write.
     public func markRead(_ ids: Set<NotificationID>) async -> NotificationActionResults {

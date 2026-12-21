@@ -1,4 +1,4 @@
-"""Build Ooblo and measure four offline workloads from outside the app."""
+"""Build Ooblo and measure offline workloads from outside the app."""
 
 import argparse
 import ctypes
@@ -11,6 +11,8 @@ import platform
 import subprocess
 import tempfile
 import time
+
+from inbox_benchmark import SCENARIOS, run_scenario
 
 
 BENCHMARKS = Path(__file__).resolve().parent
@@ -96,6 +98,10 @@ def measure(probe, pid, seconds):
             raise OSError(error, f"proc_pid_rusage({pid}): {os.strerror(error)}")
         samples.append((time.monotonic_ns(), sample))
 
+    return summarize(samples)
+
+
+def summarize(samples):
     first_time, first = samples[0]
     last_time, last = samples[-1]
     elapsed_ns = last_time - first_time
@@ -181,15 +187,41 @@ def metadata(warmup, seconds):
     }
 
 
+def run_inbox(directory, probe, report, args):
+    report["schema_version"] = 2
+    report["sampling"]["features"] = [
+        "AppKit menu bar and real SwiftUI inbox panel",
+        "account coordinator and in-memory provider fixtures with 60-second polling",
+        "real panel creation and release; no GitHub requests, Keychain access, or system notifications",
+    ]
+    report["workloads"] = []
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    for scenario in SCENARIOS:
+        if args.scenario and scenario[0] != args.scenario:
+            continue
+        report["workloads"].append(run_scenario(APP, probe, Sample, measure, summarize, fixture, directory, scenario, args))
+        args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"Results: {args.output}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--warmup", type=int, default=10, help="warmup seconds per workload")
     parser.add_argument("--seconds", type=int, default=60, help="sample seconds per workload")
-    parser.add_argument("--menu-bar", action="store_true", help="enable the idle menu bar item")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--menu-bar", action="store_true", help="enable the idle menu bar item")
+    mode.add_argument("--inbox", action="store_true", help="measure the integrated inbox with synthetic accounts")
+    parser.add_argument("--scenario", choices=[item[0] for item in SCENARIOS],
+                        help="measure just one integrated inbox scenario")
+    parser.add_argument("--cycles", type=int, default=100, help="inbox open/close cycles, in batches of 10")
     parser.add_argument("--output", type=Path, default=BUILD / "result.json", help="summary JSON path")
     args = parser.parse_args()
     if args.warmup < 0 or args.seconds < 1:
         parser.error("--warmup must be nonnegative and --seconds must be positive")
+    if args.scenario and not args.inbox:
+        parser.error("--scenario requires --inbox")
+    if args.inbox and (args.cycles < 10 or args.cycles % 10):
+        parser.error("--cycles must be a positive multiple of 10")
 
     BUILD.mkdir(parents=True, exist_ok=True)
     build()
@@ -199,6 +231,9 @@ def main():
         report = metadata(args.warmup, args.seconds)
         if args.menu_bar:
             report["sampling"]["features"].append("menu bar item, popover disabled")
+        if args.inbox:
+            run_inbox(directory, probe, report, args)
+            return
         report["workloads"] = [
             run_workload(probe, directory, count, args)
             for count in (None, 0, 100, 1000)

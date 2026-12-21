@@ -7,6 +7,10 @@ enum OobloApp {
     static func main() {
         #if OOBLO_BENCHMARK
             let arguments = CommandLine.arguments.dropFirst()
+            if arguments.first == "--benchmark-inbox", let fixturePath = arguments.dropFirst().first {
+                BenchmarkInboxApp.run(fixturePath: fixturePath)
+                return
+            }
             if arguments.first == "--benchmark" {
                 BenchmarkApp.run(
                     fixturePath: arguments.dropFirst().first { $0 != "--menu-bar" },

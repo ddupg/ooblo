@@ -1,0 +1,488 @@
+{
+  "schema_version": 2,
+  "started_at_utc": "2026-12-21T14:36:17+00:00",
+  "hardware": {
+    "model": "Mac14,10",
+    "cpu": "Apple M2 Pro",
+    "arch": "arm64",
+    "memory_bytes": 34359738368
+  },
+  "macos": {
+    "version": "15.7.1",
+    "build": "24G231"
+  },
+  "build": {
+    "configuration": "Release",
+    "compilation_condition": "OOBLO_BENCHMARK",
+    "xcode": [
+      "Xcode 26.3",
+      "Build version 17C529"
+    ],
+    "version": "0.1.0",
+    "build_number": "1",
+    "git_head": "bfb881293d8587fb07db33b099eef0e5b7312e11",
+    "git_dirty": false,
+    "executable_sha256": "2c6ad1d6e4b6958d26a40c950e3ed1ed484c4710bd4ed2c3b03aac290e05ab9a"
+  },
+  "sampling": {
+    "method": "proc_pid_rusage(RUSAGE_INFO_V0), external per-PID snapshots, CPU ticks scaled with mach_timebase_info",
+    "warmup_seconds": 5,
+    "requested_sample_seconds": 125,
+    "interval_seconds": 1,
+    "features": [
+      "AppKit menu bar and real SwiftUI inbox panel",
+      "account coordinator and in-memory provider fixtures with 60-second polling",
+      "real panel creation and release; no GitHub requests, Keychain access, or system notifications"
+    ]
+  },
+  "workloads": [
+    {
+      "workload": "0",
+      "notifications": 0,
+      "accounts": 0,
+      "fixture_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "cold_idle": {
+        "sample_seconds": 125.008305,
+        "sample_count": 126,
+        "mean_footprint_bytes": 10283001,
+        "single_core_cpu_percent": 0.001975,
+        "interrupt_wakeups": 8,
+        "package_idle_wakeups": 0,
+        "provider_polls": 0
+      },
+      "first_open": {
+        "app_seconds": 0.062671084,
+        "sample_seconds": 0.073495,
+        "sample_count": 2,
+        "mean_footprint_bytes": 18401376,
+        "single_core_cpu_percent": 60.939505,
+        "interrupt_wakeups": 1,
+        "package_idle_wakeups": 0
+      },
+      "first_close": {
+        "app_seconds": 0.515912709,
+        "sample_seconds": 0.526475,
+        "sample_count": 2,
+        "mean_footprint_bytes": 24644032,
+        "single_core_cpu_percent": 6.765901,
+        "interrupt_wakeups": 110,
+        "package_idle_wakeups": 0
+      },
+      "after_close_idle": {
+        "sample_seconds": 125.008227,
+        "sample_count": 126,
+        "mean_footprint_bytes": 22639853,
+        "single_core_cpu_percent": 0.000773,
+        "interrupt_wakeups": 5,
+        "package_idle_wakeups": 0,
+        "provider_polls": 0
+      },
+      "popover_cycles": {
+        "checkpoints": [
+          {
+            "completed_cycles": 10,
+            "last_10_seconds": 5.326112458,
+            "footprint_bytes": 26757632
+          },
+          {
+            "completed_cycles": 20,
+            "last_10_seconds": 5.282362375,
+            "footprint_bytes": 31787776
+          },
+          {
+            "completed_cycles": 30,
+            "last_10_seconds": 5.269318125,
+            "footprint_bytes": 31853312
+          },
+          {
+            "completed_cycles": 40,
+            "last_10_seconds": 5.247278584,
+            "footprint_bytes": 32000768
+          },
+          {
+            "completed_cycles": 50,
+            "last_10_seconds": 5.327532083,
+            "footprint_bytes": 32082688
+          },
+          {
+            "completed_cycles": 60,
+            "last_10_seconds": 5.307437958,
+            "footprint_bytes": 32180992
+          },
+          {
+            "completed_cycles": 70,
+            "last_10_seconds": 5.31358175,
+            "footprint_bytes": 32312064
+          },
+          {
+            "completed_cycles": 80,
+            "last_10_seconds": 5.306824542,
+            "footprint_bytes": 32312064
+          },
+          {
+            "completed_cycles": 90,
+            "last_10_seconds": 5.280043291,
+            "footprint_bytes": 32312064
+          },
+          {
+            "completed_cycles": 100,
+            "last_10_seconds": 5.327550083,
+            "footprint_bytes": 32377600
+          }
+        ],
+        "sample_seconds": 53.054014,
+        "sample_count": 11,
+        "mean_footprint_bytes": 30780852,
+        "single_core_cpu_percent": 9.306887,
+        "interrupt_wakeups": 10808,
+        "package_idle_wakeups": 0
+      },
+      "bulk_mark_read": {
+        "notifications": 0,
+        "app_seconds": 0.000236,
+        "sample_seconds": 0.013827,
+        "sample_count": 2,
+        "mean_footprint_bytes": 32377600,
+        "single_core_cpu_percent": 3.118851,
+        "interrupt_wakeups": 0,
+        "package_idle_wakeups": 0
+      }
+    },
+    {
+      "workload": "100",
+      "notifications": 100,
+      "accounts": 2,
+      "fixture_sha256": "b7ce221a33e526699bb864bae98a85e699d46e9423c7b9de919b3c0f12bdd9d5",
+      "cold_idle": {
+        "sample_seconds": 125.005952,
+        "sample_count": 126,
+        "mean_footprint_bytes": 10935150,
+        "single_core_cpu_percent": 0.003527,
+        "interrupt_wakeups": 12,
+        "package_idle_wakeups": 0,
+        "provider_polls": 4
+      },
+      "first_open": {
+        "app_seconds": 0.184681708,
+        "sample_seconds": 0.192145,
+        "sample_count": 2,
+        "mean_footprint_bytes": 21620640,
+        "single_core_cpu_percent": 59.865371,
+        "interrupt_wakeups": 0,
+        "package_idle_wakeups": 0
+      },
+      "first_close": {
+        "app_seconds": 0.5208175,
+        "sample_seconds": 0.533576,
+        "sample_count": 2,
+        "mean_footprint_bytes": 29821120,
+        "single_core_cpu_percent": 11.736976,
+        "interrupt_wakeups": 107,
+        "package_idle_wakeups": 0
+      },
+      "after_close_idle": {
+        "sample_seconds": 125.007752,
+        "sample_count": 126,
+        "mean_footprint_bytes": 27252927,
+        "single_core_cpu_percent": 0.001926,
+        "interrupt_wakeups": 11,
+        "package_idle_wakeups": 0,
+        "provider_polls": 4
+      },
+      "popover_cycles": {
+        "checkpoints": [
+          {
+            "completed_cycles": 10,
+            "last_10_seconds": 5.803084084,
+            "footprint_bytes": 37571136
+          },
+          {
+            "completed_cycles": 20,
+            "last_10_seconds": 5.6457585,
+            "footprint_bytes": 37423680
+          },
+          {
+            "completed_cycles": 30,
+            "last_10_seconds": 5.701686584,
+            "footprint_bytes": 39275072
+          },
+          {
+            "completed_cycles": 40,
+            "last_10_seconds": 5.763782125,
+            "footprint_bytes": 41290368
+          },
+          {
+            "completed_cycles": 50,
+            "last_10_seconds": 5.805317291,
+            "footprint_bytes": 41388672
+          },
+          {
+            "completed_cycles": 60,
+            "last_10_seconds": 5.712970959,
+            "footprint_bytes": 42093248
+          },
+          {
+            "completed_cycles": 70,
+            "last_10_seconds": 5.801937625,
+            "footprint_bytes": 42224320
+          },
+          {
+            "completed_cycles": 80,
+            "last_10_seconds": 5.7754618749999995,
+            "footprint_bytes": 42240704
+          },
+          {
+            "completed_cycles": 90,
+            "last_10_seconds": 5.77832875,
+            "footprint_bytes": 42355392
+          },
+          {
+            "completed_cycles": 100,
+            "last_10_seconds": 5.745634917,
+            "footprint_bytes": 44305088
+          }
+        ],
+        "sample_seconds": 57.619161,
+        "sample_count": 11,
+        "mean_footprint_bytes": 39769612,
+        "single_core_cpu_percent": 16.088584,
+        "interrupt_wakeups": 10877,
+        "package_idle_wakeups": 4
+      },
+      "bulk_mark_read": {
+        "notifications": 75,
+        "app_seconds": 0.002300042,
+        "sample_seconds": 0.022613,
+        "sample_count": 2,
+        "mean_footprint_bytes": 44354240,
+        "single_core_cpu_percent": 38.288844,
+        "interrupt_wakeups": 0,
+        "package_idle_wakeups": 0
+      }
+    },
+    {
+      "workload": "1000",
+      "notifications": 1000,
+      "accounts": 2,
+      "fixture_sha256": "c920b4817e295b50acf6cd9801ac2ea24767fbb2d79a51543f50512b489c407e",
+      "cold_idle": {
+        "sample_seconds": 125.007462,
+        "sample_count": 126,
+        "mean_footprint_bytes": 13232456,
+        "single_core_cpu_percent": 0.001415,
+        "interrupt_wakeups": 9,
+        "package_idle_wakeups": 0,
+        "provider_polls": 4
+      },
+      "first_open": {
+        "app_seconds": 0.143877458,
+        "sample_seconds": 0.144965,
+        "sample_count": 2,
+        "mean_footprint_bytes": 20572192,
+        "single_core_cpu_percent": 76.66907,
+        "interrupt_wakeups": 0,
+        "package_idle_wakeups": 0
+      },
+      "first_close": {
+        "app_seconds": 0.53065375,
+        "sample_seconds": 0.558444,
+        "sample_count": 2,
+        "mean_footprint_bytes": 29731136,
+        "single_core_cpu_percent": 12.920342,
+        "interrupt_wakeups": 106,
+        "package_idle_wakeups": 0
+      },
+      "after_close_idle": {
+        "sample_seconds": 125.007268,
+        "sample_count": 126,
+        "mean_footprint_bytes": 27408703,
+        "single_core_cpu_percent": 0.006426,
+        "interrupt_wakeups": 16,
+        "package_idle_wakeups": 0,
+        "provider_polls": 4
+      },
+      "popover_cycles": {
+        "checkpoints": [
+          {
+            "completed_cycles": 10,
+            "last_10_seconds": 5.755085708,
+            "footprint_bytes": 34228672
+          },
+          {
+            "completed_cycles": 20,
+            "last_10_seconds": 5.767891834,
+            "footprint_bytes": 39176704
+          },
+          {
+            "completed_cycles": 30,
+            "last_10_seconds": 5.7672740000000005,
+            "footprint_bytes": 43731584
+          },
+          {
+            "completed_cycles": 40,
+            "last_10_seconds": 5.7609147499999995,
+            "footprint_bytes": 44731008
+          },
+          {
+            "completed_cycles": 50,
+            "last_10_seconds": 5.841875625,
+            "footprint_bytes": 44763776
+          },
+          {
+            "completed_cycles": 60,
+            "last_10_seconds": 5.744037459,
+            "footprint_bytes": 44632704
+          },
+          {
+            "completed_cycles": 70,
+            "last_10_seconds": 5.815029042,
+            "footprint_bytes": 44780160
+          },
+          {
+            "completed_cycles": 80,
+            "last_10_seconds": 5.793638416,
+            "footprint_bytes": 44665472
+          },
+          {
+            "completed_cycles": 90,
+            "last_10_seconds": 5.772409,
+            "footprint_bytes": 44878464
+          },
+          {
+            "completed_cycles": 100,
+            "last_10_seconds": 5.644407291,
+            "footprint_bytes": 44976768
+          }
+        ],
+        "sample_seconds": 57.744824,
+        "sample_count": 11,
+        "mean_footprint_bytes": 41647785,
+        "single_core_cpu_percent": 16.676354,
+        "interrupt_wakeups": 10874,
+        "package_idle_wakeups": 3
+      },
+      "bulk_mark_read": {
+        "notifications": 100,
+        "app_seconds": 0.007415125,
+        "sample_seconds": 0.012414,
+        "sample_count": 2,
+        "mean_footprint_bytes": 45353632,
+        "single_core_cpu_percent": 76.180261,
+        "interrupt_wakeups": 0,
+        "package_idle_wakeups": 0
+      }
+    },
+    {
+      "workload": "single-100",
+      "notifications": 100,
+      "accounts": 1,
+      "fixture_sha256": "bcc74914591db58da75e184577709a3f5048f640c5feb7a6d258ba4fb95febe9",
+      "cold_idle": {
+        "sample_seconds": 125.000118,
+        "sample_count": 126,
+        "mean_footprint_bytes": 10961972,
+        "single_core_cpu_percent": 0.001027,
+        "interrupt_wakeups": 9,
+        "package_idle_wakeups": 0,
+        "provider_polls": 2
+      },
+      "first_open": {
+        "app_seconds": 0.173768792,
+        "sample_seconds": 0.182726,
+        "sample_count": 2,
+        "mean_footprint_bytes": 22276288,
+        "single_core_cpu_percent": 52.028504,
+        "interrupt_wakeups": 0,
+        "package_idle_wakeups": 0
+      },
+      "first_close": {
+        "app_seconds": 0.516146666,
+        "sample_seconds": 0.606384,
+        "sample_count": 2,
+        "mean_footprint_bytes": 31304256,
+        "single_core_cpu_percent": 5.666084,
+        "interrupt_wakeups": 105,
+        "package_idle_wakeups": 0
+      },
+      "after_close_idle": {
+        "sample_seconds": 125.005098,
+        "sample_count": 126,
+        "mean_footprint_bytes": 28894248,
+        "single_core_cpu_percent": 0.001856,
+        "interrupt_wakeups": 11,
+        "package_idle_wakeups": 0,
+        "provider_polls": 2
+      },
+      "popover_cycles": {
+        "checkpoints": [
+          {
+            "completed_cycles": 10,
+            "last_10_seconds": 5.699405541,
+            "footprint_bytes": 31394368
+          },
+          {
+            "completed_cycles": 20,
+            "last_10_seconds": 5.743085459,
+            "footprint_bytes": 34146944
+          },
+          {
+            "completed_cycles": 30,
+            "last_10_seconds": 5.740899667,
+            "footprint_bytes": 34245248
+          },
+          {
+            "completed_cycles": 40,
+            "last_10_seconds": 5.683954042,
+            "footprint_bytes": 35736256
+          },
+          {
+            "completed_cycles": 50,
+            "last_10_seconds": 5.70009225,
+            "footprint_bytes": 40356544
+          },
+          {
+            "completed_cycles": 60,
+            "last_10_seconds": 5.64906025,
+            "footprint_bytes": 46418624
+          },
+          {
+            "completed_cycles": 70,
+            "last_10_seconds": 5.727222292,
+            "footprint_bytes": 44894912
+          },
+          {
+            "completed_cycles": 80,
+            "last_10_seconds": 5.819451708,
+            "footprint_bytes": 44911296
+          },
+          {
+            "completed_cycles": 90,
+            "last_10_seconds": 5.731435208,
+            "footprint_bytes": 45173440
+          },
+          {
+            "completed_cycles": 100,
+            "last_10_seconds": 5.701991833,
+            "footprint_bytes": 50580160
+          }
+        ],
+        "sample_seconds": 57.292977,
+        "sample_count": 11,
+        "mean_footprint_bytes": 39701149,
+        "single_core_cpu_percent": 15.618085,
+        "interrupt_wakeups": 10887,
+        "package_idle_wakeups": 4
+      },
+      "bulk_mark_read": {
+        "notifications": 75,
+        "app_seconds": 0.002720625,
+        "sample_seconds": 0.02331,
+        "sample_count": 2,
+        "mean_footprint_bytes": 50498240,
+        "single_core_cpu_percent": 36.078369,
+        "interrupt_wakeups": 2,
+        "package_idle_wakeups": 0
+      }
+    }
+  ]
+}

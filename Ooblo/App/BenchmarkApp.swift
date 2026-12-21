@@ -3,18 +3,7 @@
 
     @MainActor
     final class BenchmarkApp: NSObject, NSApplicationDelegate {
-        private struct FixtureNotification: Decodable {
-            let accountID: String
-            let remoteID: String
-            let repository: String
-            let title: String
-            let url: URL
-            let updatedAt: Date
-            let reason: String
-            let unread: Bool
-        }
-
-        private let notifications: [FixtureNotification]?
+        private let notifications: [BenchmarkNotification]?
         private let showMenuBar: Bool
         private var menuBar: MenuBarController?
 
@@ -24,7 +13,7 @@
                 let decoder = JSONDecoder()
                 decoder.dateDecodingStrategy = .iso8601
                 let data = try Data(contentsOf: URL(fileURLWithPath: fixturePath))
-                notifications = try decoder.decode([FixtureNotification].self, from: data)
+                notifications = try decoder.decode([BenchmarkNotification].self, from: data)
             } else {
                 notifications = nil
             }
