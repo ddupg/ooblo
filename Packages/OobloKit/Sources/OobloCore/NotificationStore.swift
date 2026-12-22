@@ -31,8 +31,34 @@ public struct NotificationStore: Sendable {
         accountsByID[id]?.account
     }
 
+    /// Include the source only when it is needed to tell accounts apart.
+    public func displayName(for id: AccountID) -> String? {
+        guard let account = account(id) else { return nil }
+        let matches = accountsByID.values.lazy.map(\.account).filter { $0.name == account.name && $0.id != id }
+        guard !matches.isEmpty else { return account.name }
+        let source = provider(id.providerID)?.name ?? id.providerID.rawValue
+        let label = "\(account.name) · \(source)"
+        if matches.contains(where: { $0.id.providerID == id.providerID }) {
+            return "\(label) · \(id.stableID)"
+        }
+        return label
+    }
+
     public func notification(_ id: NotificationID) -> InboxNotification? {
         accountsByID[id.accountID]?.snapshot?.notifications[id]
+    }
+
+    public func readTarget(for id: NotificationID) -> ReadTarget? {
+        guard let account = accountsByID[id.accountID], let item = account.snapshot?.notifications[id],
+            item.isUnread, item.actions.contains(.markRead)
+        else { return nil }
+        return ReadTarget(id: id, registration: account.registration, updatedAt: item.updatedAt)
+    }
+
+    func unavailableReadResult(for id: NotificationID) -> Result<Void, any Error> {
+        guard accountsByID[id.accountID] != nil else { return .failure(MarkReadError.accountUnavailable) }
+        if let item = notification(id), !item.isUnread { return .success(()) }
+        return .failure(MarkReadError.notificationUnavailable)
     }
 
     func snapshot(for account: AccountID) -> NotificationSnapshot? {
