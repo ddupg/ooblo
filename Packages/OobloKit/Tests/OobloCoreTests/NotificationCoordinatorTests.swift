@@ -130,6 +130,8 @@ private func eventually(_ condition: () async -> Bool) async throws {
     await coordinator.refresh()
     await coordinator.didWake()
     #expect(await session.validators.isEmpty)
+    #expect(await coordinator.overview().refreshSequence == 0)
+    #expect(await coordinator.overview().queuedRefreshes == [session.account.id])
 
     await coordinator.setOnline(true)
     try await eventually { await session.validators.count == 1 }
@@ -148,6 +150,8 @@ private func eventually(_ condition: () async -> Bool) async throws {
     timeline.advance(by: 1)
     try await eventually { await session.validators.count == 2 }
     #expect(await session.validators == [nil, "v1.0"])
+    #expect(await coordinator.overview().refreshSequence == 2)
+    #expect(await coordinator.overview().queuedRefreshes.isEmpty)
     try await session.resolve(.success(NotificationSyncResult(update: .unchanged, validator: "v1.0")))
     try await eventually {
         await coordinator.overview().accounts[session.account.id] == .current(Date(timeIntervalSince1970: 10))

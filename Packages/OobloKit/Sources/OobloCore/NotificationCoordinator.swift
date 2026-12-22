@@ -19,6 +19,7 @@ public actor NotificationCoordinator {
     private var connections: [AccountID: Connection] = [:]
     private var activeSyncs: [NotificationStore.Registration: Task<Void, Never>] = [:]
     private var activeWrites: [NotificationStore.Registration: (targets: Set<ReadTarget>, task: ReadJob)] = [:]
+    private var refreshSequence: UInt64 = 0
     private var manualRefresh: Set<AccountID> = []
     private var timer: Timer?
     private var visibility: InboxReadVisibility?
@@ -113,6 +114,7 @@ public actor NotificationCoordinator {
 
     /// Queue an explicit refresh, respecting the account's polling and retry deadlines.
     public func refresh(_ scope: InboxScope = .all) {
+        let previous = manualRefresh
         for account in store.storedAccounts(in: scope) {
             let id = account.account.id
             guard connections[id]?.state != .authenticationRequired,
@@ -121,12 +123,14 @@ public actor NotificationCoordinator {
             manualRefresh.insert(id)
         }
         pump()
+        if previous != manualRefresh { publish() }
     }
 
     public func overview() -> SyncOverview {
         SyncOverview(
             unread: store.unreadSummary(), isOnline: isOnline,
-            accounts: connections.mapValues(\.state), mentionSequence: mentionSequence)
+            accounts: connections.mapValues(\.state), mentionSequence: mentionSequence, queuedRefreshes: manualRefresh,
+            refreshSequence: refreshSequence)
     }
 
     public func snapshot() -> NotificationStore { store }
@@ -192,7 +196,7 @@ public actor NotificationCoordinator {
 
     private func startSync(_ connection: Connection, at now: Duration) {
         let registration = connection.registration
-        manualRefresh.remove(registration.accountID)
+        if manualRefresh.remove(registration.accountID) != nil { refreshSequence &+= 1 }
         connections[registration.accountID]?.state = .syncing
         connections[registration.accountID]?.nextPoll = now + connection.interval
         activeSyncs[registration] = Task { [weak self] in

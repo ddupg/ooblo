@@ -8,17 +8,12 @@ struct InboxData: Sendable {
     func syncStatus(in scope: InboxScope, locale: Locale) -> String {
         guard let sync else { return "" }
         if !sync.isOnline { return "Offline" }
-        let states = sync.accounts.filter { id, _ in
-            switch scope {
-            case .all: true
-            case .provider(let provider): id.providerID == provider
-            case .account(let account): id == account
-            }
-        }.values
-        if states.contains(.syncing) { return "Syncing…" }
-        if states.contains(.authenticationRequired) { return "Reconnect an account in Settings" }
-        if states.contains(.retrying) { return "Sync will retry" }
-        if let newest = states.compactMap({ state -> Date? in
+        let states = sync.accounts.filter { scope.contains($0.key) }
+        if states.values.contains(.syncing) { return "Syncing…" }
+        if !sync.queuedRefreshes.isDisjoint(with: states.keys) { return "Refresh queued for the next allowed poll" }
+        if states.values.contains(.authenticationRequired) { return "Reconnect an account in Settings" }
+        if states.values.contains(.retrying) { return "Sync will retry" }
+        if let newest = states.values.compactMap({ state -> Date? in
             if case .current(let date) = state { return date }
             return nil
         }).max() {

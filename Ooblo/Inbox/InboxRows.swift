@@ -58,7 +58,6 @@ struct InboxRows: View {
     private func groupHeader(_ group: NotificationGroup, showAccount: Bool) -> some View {
         let isCollapsed = collapsed.contains(group.id)
         let account = groupAccount(group.id)
-        let canMarkGroup = group.notificationIDs.contains { store.readTarget(for: $0) != nil }
         return HStack(spacing: 8) {
             Button {
                 if isCollapsed { collapsed.remove(group.id) } else { collapsed.insert(group.id) }
@@ -80,14 +79,16 @@ struct InboxRows: View {
                         Text(store.displayName(for: account.id) ?? account.name).lineLimit(1).foregroundStyle(
                             .secondary)
                     }
-                    Text(group.unreadCount.formatted()).monospacedDigit().foregroundStyle(.secondary)
-                        .accessibilityLabel("\(group.unreadCount) unread")
+                    if group.hasReadStatus {
+                        Text(group.unreadCount.formatted()).monospacedDigit().foregroundStyle(.secondary)
+                            .accessibilityLabel("\(group.unreadCount) unread")
+                    }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
-            if submitRead != nil, !reading.isSelecting, canMarkGroup {
+            if submitRead != nil, !reading.isSelecting, group.canMarkRead {
                 Button {
                     confirmRead(Set(group.notificationIDs.compactMap(store.readTarget)))
                 } label: {
@@ -208,12 +209,12 @@ struct InboxRows: View {
 
     private func row(_ item: InboxNotification, showAccount: Bool, showsReadAction: Bool) -> some View {
         HStack(spacing: 8) {
-            if reading.isSelecting {
+            if reading.isSelecting && item.canMarkRead {
                 let selected = isSelected(item.id)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(selected ? Color.accentColor : Color.secondary)
                     .accessibilityHidden(true)
-            } else {
+            } else if store.provider(item.id.accountID.providerID)?.supportsReadStatus == true {
                 Circle().fill(item.isUnread ? Color.orange : .clear).frame(width: 6, height: 6)
                     .accessibilityLabel(item.isUnread ? "Unread" : "Read")
             }
