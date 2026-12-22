@@ -71,8 +71,9 @@ final class AccountSettings {
         }
     }
 
-    func disconnect(_ account: AccountID) async {
-        guard !isWorking else { return }
+    @discardableResult
+    func disconnect(_ account: AccountID) async -> Bool {
+        guard !isWorking else { return false }
         isWorking = true
         problem = nil
         defer { isWorking = false }
@@ -80,8 +81,10 @@ final class AccountSettings {
             try credentials.remove(account)
             await coordinator.removeAccount(account)
             accounts.removeAll { $0.id == account }
+            return true
         } catch {
             problem = "Ooblo could not remove this account's credentials from Keychain."
+            return false
         }
     }
 

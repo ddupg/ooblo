@@ -93,9 +93,10 @@ public struct NotificationStore: Sendable {
     public func inbox(
         in scope: InboxScope = .all,
         reason: NotificationReason? = nil,
-        grouping: GroupingMode = .default
+        grouping: GroupingMode = .default,
+        readVisibility: InboxReadVisibility? = nil
     ) -> InboxPresentation {
-        GroupingEngine.group(self, in: scope, reason: reason, requestedMode: grouping)
+        GroupingEngine.group(self, in: scope, reason: reason, requestedMode: grouping, readVisibility: readVisibility)
     }
 
     func storedAccounts(in scope: InboxScope) -> [StoredAccount] {
