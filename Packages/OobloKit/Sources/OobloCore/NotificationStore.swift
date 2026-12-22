@@ -35,6 +35,19 @@ public struct NotificationStore: Sendable {
         accountsByID[id.accountID]?.snapshot?.notifications[id]
     }
 
+    public func readTarget(for id: NotificationID) -> ReadTarget? {
+        guard let account = accountsByID[id.accountID], let item = account.snapshot?.notifications[id],
+            item.isUnread, item.actions.contains(.markRead)
+        else { return nil }
+        return ReadTarget(id: id, registration: account.registration, updatedAt: item.updatedAt)
+    }
+
+    func unavailableReadResult(for id: NotificationID) -> Result<Void, any Error> {
+        guard accountsByID[id.accountID] != nil else { return .failure(MarkReadError.accountUnavailable) }
+        if let item = notification(id), !item.isUnread { return .success(()) }
+        return .failure(MarkReadError.notificationUnavailable)
+    }
+
     func snapshot(for account: AccountID) -> NotificationSnapshot? {
         accountsByID[account]?.snapshot
     }

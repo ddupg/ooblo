@@ -3,16 +3,16 @@ import SwiftUI
 
 @Observable @MainActor
 final class InboxReadState {
-    typealias Submit = (Set<NotificationID>) async -> NotificationActionResults
+    typealias Submit = (Set<ReadTarget>) async -> NotificationActionResults
 
     var isSelecting = false
-    var selected: Set<NotificationID> = []
-    var confirmation: Set<NotificationID> = []
+    var selected: Set<ReadTarget> = []
+    var confirmation: Set<ReadTarget> = []
     private(set) var isSubmitting = false
-    private(set) var failed: Set<NotificationID> = []
+    private(set) var failed: Set<ReadTarget> = []
     private(set) var feedback = ""
 
-    func toggle(_ id: NotificationID) {
+    func toggle(_ id: ReadTarget) {
         if !selected.insert(id).inserted { selected.remove(id) }
     }
 
@@ -21,7 +21,7 @@ final class InboxReadState {
         selected.removeAll()
     }
 
-    func submit(_ ids: Set<NotificationID>, names: [AccountID: String], using submit: @escaping Submit) {
+    func submit(_ ids: Set<ReadTarget>, names: [AccountID: String], using submit: @escaping Submit) {
         guard !ids.isEmpty, !isSubmitting else { return }
         isSubmitting = true
         confirmation.removeAll()
@@ -33,22 +33,22 @@ final class InboxReadState {
     }
 
     private func finish(
-        _ ids: Set<NotificationID>, results: NotificationActionResults, names: [AccountID: String]
+        _ ids: Set<ReadTarget>, results: NotificationActionResults, names: [AccountID: String]
     ) {
         isSubmitting = false
         failed.subtract(ids)
         var accepted: [AccountID: Int] = [:]
         var rejected: [AccountID: Int] = [:]
-        for id in ids {
-            if case .success? = results[id] {
-                accepted[id.accountID, default: 0] += 1
+        for target in ids {
+            if case .success? = results[target.id] {
+                accepted[target.id.accountID, default: 0] += 1
             } else {
-                rejected[id.accountID, default: 0] += 1
-                failed.insert(id)
+                rejected[target.id.accountID, default: 0] += 1
+                failed.insert(target)
             }
         }
         isSelecting = false
-        feedback = Set(ids.map(\.accountID)).map { id in
+        feedback = Set(ids.map(\.id.accountID)).map { id in
             let name = names[id] ?? id.stableID
             let success = accepted[id, default: 0]
             let failures = rejected[id, default: 0]
@@ -64,11 +64,11 @@ final class InboxReadState {
 struct InboxReadFooter: View {
     let state: InboxReadState
     let syncStatus: String
-    let selected: Set<NotificationID>
-    let retry: Set<NotificationID>
+    let selected: Set<ReadTarget>
+    let retry: Set<ReadTarget>
     let names: [AccountID: String]
     let canSubmit: Bool
-    let onSubmit: (Set<NotificationID>) -> Void
+    let onSubmit: (Set<ReadTarget>) -> Void
 
     var body: some View {
         HStack {
@@ -114,12 +114,12 @@ struct InboxReadFooter: View {
     }
 
     private var selectedDescription: String {
-        let accounts = Set(selected.map(\.accountID)).compactMap { names[$0] }.sorted()
+        let accounts = Set(selected.map(\.id.accountID)).compactMap { names[$0] }.sorted()
         return (["\(selected.count) selected"] + accounts).joined(separator: " · ")
     }
 
     private var retryMenu: some View {
-        let byAccount = Dictionary(grouping: retry, by: \.accountID)
+        let byAccount = Dictionary(grouping: retry, by: \.id.accountID)
         let accounts = byAccount.keys.sorted { (names[$0] ?? $0.stableID) < (names[$1] ?? $1.stableID) }
         return Menu("Retry") {
             ForEach(accounts, id: \.self) { id in
