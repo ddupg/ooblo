@@ -156,6 +156,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         let fittingSize = content.view.fittingSize
         let panel = NSPopover()
         panel.behavior = .transient
+        panel.animates = false
         panel.contentViewController = content
         // Anchor the window with the final content size before SwiftUI lays out the hosting view.
         panel.contentSize = NSSize(
