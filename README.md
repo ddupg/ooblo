@@ -4,7 +4,10 @@ See work and personal GitHub notifications in one native macOS menu bar inbox.
 Filter mentions or review requests across accounts, then mark a single thread,
 a repository group or a selection as read.
 
-<img src="docs/inbox.png" width="414" alt="Ooblo inbox showing 12 unread notifications across Work and Personal, grouped by repository">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/inbox-dark.png">
+  <img src="docs/inbox.png" width="414" alt="Ooblo inbox showing 12 unread notifications across Work and Personal, grouped by repository">
+</picture>
 
 *SwiftUI preview with synthetic accounts and notifications.*
 [Menu bar states](Design/menu-bar-states.png)

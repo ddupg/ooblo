@@ -172,6 +172,9 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         guard panel.isShown else { return }
         popover = panel
+        // A status item can present a visible but inactive popover over another app.
+        NSApp.activate()
+        content.view.window?.makeKey()
         observeDismissal(of: panel)
     }
 
@@ -184,7 +187,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     }
 
     private func observeDismissal(of panel: NSPopover) {
-        // A status item can open while another app stays active, so activation alone misses clicks in that app.
+        // An outside click can dismiss the popover without activating another app.
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         ) { [weak panel] _ in
