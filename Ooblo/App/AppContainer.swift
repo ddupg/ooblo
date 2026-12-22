@@ -21,7 +21,7 @@ final class AppContainer: NSObject, NSWindowDelegate {
         let notifications = SystemNotifications()
         self.notifications = notifications
         coordinator = NotificationCoordinator(initiallyOnline: false) { account, activity in
-            Task { await notifications.deliver(for: account, activity: activity) }
+            await notifications.deliver(for: account, activity: activity)
         }
         settings = AccountSettings(coordinator: coordinator, providers: [.github])
         super.init()
