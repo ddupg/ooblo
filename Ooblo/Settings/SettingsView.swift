@@ -5,6 +5,7 @@ struct SettingsView: View {
     let settings: AccountSettings
     let notifications: SystemNotifications
     let inboxPreferences: Preferences
+    let integrations: IntegrationSettings
 
     @State private var accounts: [AccountID: AccountSyncState] = [:]
     @State private var token = ""
@@ -31,6 +32,15 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        TabView {
+            general.tabItem { Label("General", systemImage: "gearshape") }
+            IntegrationsView(model: integrations, accounts: settings.accounts)
+                .tabItem { Label("Integrations", systemImage: "arrow.triangle.branch") }
+        }
+        .frame(minWidth: 560, idealWidth: 620, minHeight: 440, idealHeight: 500)
+    }
+
+    private var general: some View {
         @Bindable var preferences = inboxPreferences
         return Form {
             ForEach(settings.providers) { provider in accountSection(provider) }

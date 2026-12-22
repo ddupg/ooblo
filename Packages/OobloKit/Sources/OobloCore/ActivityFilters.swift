@@ -84,6 +84,14 @@ public struct IntegrationMatcher: Sendable {
         }
     }
 
+    /// Preview only the account snapshot. No presentation, sorting or delivery is needed.
+    public func count(in store: NotificationStore) -> Int {
+        guard problem == nil, let snapshot = store.snapshot(for: rule.scope.accountID) else { return 0 }
+        return snapshot.notifications.values.reduce(into: 0) { count, item in
+            if matches(item) { count += 1 }
+        }
+    }
+
     public func matches(_ item: InboxNotification) -> Bool {
         problem == nil && item.id.accountID == rule.scope.accountID && predicates.allSatisfy { $0(item) }
     }

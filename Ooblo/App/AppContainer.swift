@@ -5,8 +5,7 @@ import SwiftUI
 @MainActor
 final class AppContainer: NSObject, NSWindowDelegate {
     private let coordinator: NotificationCoordinator
-    private let webhookSecrets: WebhookSecrets
-    private let delivery: WebhookDelivery
+    private let integrations: IntegrationSettings
     private let settings: AccountSettings
     private let inboxPreferences: Preferences
     private let notifications: SystemNotifications
@@ -24,8 +23,7 @@ final class AppContainer: NSObject, NSWindowDelegate {
         let preferences = Preferences(file: ConfigurationFile(url: ConfigurationFile.location()))
         inboxPreferences = preferences
         let secrets = WebhookSecrets()
-        webhookSecrets = secrets
-        delivery = WebhookDelivery { id, body in
+        let delivery = WebhookDelivery { id, body in
             let endpoint = try await secrets.load(id)
             return try await WebhookClient.post(to: endpoint, body: body)
         }
@@ -35,6 +33,9 @@ final class AppContainer: NSObject, NSWindowDelegate {
             await notifications.deliver(for: account, activity: activity)
         }
         settings = AccountSettings(coordinator: coordinator, providers: [.github])
+        integrations = IntegrationSettings(
+            preferences: preferences, providers: settings.providers, coordinator: coordinator, secrets: secrets,
+            delivery: delivery)
         super.init()
     }
 
@@ -49,10 +50,8 @@ final class AppContainer: NSObject, NSWindowDelegate {
                 await updateMenuBar(await coordinator.overview())
             }
         }
-        restoreTask = Task { [settings, coordinator, inboxPreferences, delivery] in
-            let rules = inboxPreferences.value.integrations
-            delivery.configure(rules: rules, providers: settings.providers.map(\.definition))
-            if rules.contains(where: \.enabled) { await coordinator.setActivitySink(delivery) }
+        restoreTask = Task { [settings, coordinator, inboxPreferences, integrations] in
+            await integrations.apply()
             await coordinator.setReadVisibility(inboxPreferences.readVisibility)
             await settings.restore()
         }
@@ -142,7 +141,7 @@ final class AppContainer: NSObject, NSWindowDelegate {
             let controller = NSHostingController(
                 rootView: SettingsView(
                     settings: settings, notifications: notifications,
-                    inboxPreferences: inboxPreferences))
+                    inboxPreferences: inboxPreferences, integrations: integrations))
             let window = NSWindow(contentViewController: controller)
             window.title = "Ooblo Settings"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]

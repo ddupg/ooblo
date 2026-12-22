@@ -15,6 +15,7 @@ extension TokenProvider {
             ),
             authenticate: { try await GitHubSession.authenticate(token: $0) },
             restore: { try GitHubSession.restore($0, token: $1) },
+            sample: GitHubSession.exampleActivity,
             connectionProblem: { error in
                 switch error {
                 case GitHubError.missingNotificationsScope:

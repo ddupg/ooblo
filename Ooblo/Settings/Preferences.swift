@@ -98,17 +98,20 @@ final class Preferences {
         set { update { $0.notificationsEnabled = newValue } }
     }
 
-    func update(_ change: (inout Configuration) -> Void) {
-        guard let file else { return }
+    @discardableResult
+    func update(_ change: (inout Configuration) -> Void) -> Bool {
+        guard let file else { return false }
         var next = value
         change(&next)
-        guard next != value else { return }
+        guard next != value else { return true }
         do {
             try file.save(next)
             value = next
             problem = nil
+            return true
         } catch {
             problem = "Cannot save \(file.url.path). \(error.localizedDescription)"
+            return false
         }
     }
 }

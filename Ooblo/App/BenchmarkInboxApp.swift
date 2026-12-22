@@ -9,6 +9,7 @@
         private let sessions: [BenchmarkSession]
         private let notificationCount: Int
         private let input = FileHandle.standardInput
+        private var delivery: WebhookDelivery?
         private var commands = ""
         private var rendered = false
         private let preferences = Preferences(file: nil)
@@ -109,16 +110,11 @@
                     try await closePanel()
                 }
             case "mark":
-                let snapshot = await coordinator.snapshot()
-                let ids = Set(
-                    snapshot.inbox(grouping: .timeline).groups.flatMap(\.notificationIDs)
-                        .filter { snapshot.notification($0)?.isUnread == true }.prefix(100))
-                let results = await coordinator.markRead(ids)
-                for id in ids {
-                    guard case .success? = results[id] else { throw BenchmarkFailure.write }
-                }
-                menuBar?.update(unreadCount: await coordinator.overview().unread.total)
-                return "\(ids.count) \(start.duration(to: .now).seconds)"
+                return try await markRead(start: start)
+            case "delivery":
+                return String(delivery?.records.count ?? 0)
+            case "idle", "burst", "retry":
+                return try await benchmarkDelivery(command)
             case "polls":
                 var polls = 0
                 for session in sessions { polls += await session.polls }
@@ -127,6 +123,42 @@
                 throw BenchmarkFailure.command
             }
             return String(start.duration(to: .now).seconds)
+        }
+
+        private func markRead(start: ContinuousClock.Instant) async throws -> String {
+            let snapshot = await coordinator.snapshot()
+            let ids = Set(
+                snapshot.inbox(grouping: .timeline).groups.flatMap(\.notificationIDs)
+                    .filter { snapshot.notification($0)?.isUnread == true }.prefix(100))
+            let results = await coordinator.markRead(ids)
+            for id in ids {
+                guard case .success? = results[id] else { throw BenchmarkFailure.write }
+            }
+            menuBar?.update(unreadCount: await coordinator.overview().unread.total)
+            return "\(ids.count) \(start.duration(to: .now).seconds)"
+        }
+
+        private func benchmarkDelivery(_ mode: String) async throws -> String {
+            guard let port = ProcessInfo.processInfo.environment["OOBLO_BENCHMARK_PORT"].flatMap(UInt16.init),
+                let session = sessions.first(where: { $0.account.id.stableID == "work" })
+            else { throw BenchmarkFailure.command }
+            let target = try WebhookEndpoint(address: "http://127.0.0.1:\(port)/\(mode)")
+            let queue = WebhookDelivery { _, body in try await WebhookClient.post(to: target, body: body) }
+            delivery = queue
+            let rule = IntegrationRule(
+                name: "Benchmark", account: session.account.id,
+                filters: [IntegrationFilter(field: "title", operation: "contains", values: ["documentation"])],
+                destination: IntegrationDestination())
+            queue.configure(rules: [rule], providers: [session.provider])
+            await coordinator.setActivitySink(queue)
+            let snapshot = await coordinator.snapshot()
+            let rows = snapshot.inbox(in: .account(session.account.id), grouping: .timeline)
+            let count = mode == "idle" ? 0 : (mode == "retry" ? 1 : 32)
+            for id in rows.groups.flatMap(\.notificationIDs).prefix(count) {
+                guard let item = snapshot.notification(id) else { throw BenchmarkFailure.command }
+                queue.receive(NotificationActivity(account: session.account, notification: item))
+            }
+            return String(count)
         }
 
         private func openPanel() async throws {

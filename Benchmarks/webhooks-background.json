@@ -1,0 +1,90 @@
+[
+  {
+    "sample_seconds": 10.00142,
+    "sample_count": 11,
+    "mean_footprint_bytes": 20564223,
+    "single_core_cpu_percent": 0.306823,
+    "interrupt_wakeups": 22,
+    "package_idle_wakeups": 0,
+    "idle": {
+      "sample_seconds": 10.008712,
+      "sample_count": 11,
+      "mean_footprint_bytes": 20275230,
+      "single_core_cpu_percent": 0.031614,
+      "interrupt_wakeups": 7,
+      "package_idle_wakeups": 0
+    },
+    "mode": "off",
+    "marked": 75,
+    "mark_ms": 27.56,
+    "polls": 0,
+    "deliveries": 0,
+    "requests": 0
+  },
+  {
+    "sample_seconds": 10.008331,
+    "sample_count": 11,
+    "mean_footprint_bytes": 20638713,
+    "single_core_cpu_percent": 0.235173,
+    "interrupt_wakeups": 21,
+    "package_idle_wakeups": 0,
+    "idle": {
+      "sample_seconds": 10.009326,
+      "sample_count": 11,
+      "mean_footprint_bytes": 20486798,
+      "single_core_cpu_percent": 0.036672,
+      "interrupt_wakeups": 9,
+      "package_idle_wakeups": 0
+    },
+    "mode": "idle",
+    "marked": 75,
+    "mark_ms": 12.8,
+    "polls": 0,
+    "deliveries": 0,
+    "requests": 0
+  },
+  {
+    "sample_seconds": 10.01003,
+    "sample_count": 11,
+    "mean_footprint_bytes": 22283054,
+    "single_core_cpu_percent": 1.065467,
+    "interrupt_wakeups": 12,
+    "package_idle_wakeups": 0,
+    "idle": {
+      "sample_seconds": 10.005517,
+      "sample_count": 11,
+      "mean_footprint_bytes": 20193327,
+      "single_core_cpu_percent": 0.026243,
+      "interrupt_wakeups": 7,
+      "package_idle_wakeups": 0
+    },
+    "mode": "burst",
+    "marked": 75,
+    "mark_ms": 21.35,
+    "polls": 0,
+    "deliveries": 32,
+    "requests": 32
+  },
+  {
+    "sample_seconds": 10.009062,
+    "sample_count": 11,
+    "mean_footprint_bytes": 21113854,
+    "single_core_cpu_percent": 0.51366,
+    "interrupt_wakeups": 26,
+    "package_idle_wakeups": 0,
+    "idle": {
+      "sample_seconds": 10.009954,
+      "sample_count": 11,
+      "mean_footprint_bytes": 20421262,
+      "single_core_cpu_percent": 0.030563,
+      "interrupt_wakeups": 8,
+      "package_idle_wakeups": 0
+    },
+    "mode": "retry",
+    "marked": 75,
+    "mark_ms": 19.48,
+    "polls": 0,
+    "deliveries": 1,
+    "requests": 3
+  }
+]
