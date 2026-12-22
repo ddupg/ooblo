@@ -15,8 +15,4 @@ xcodebuild -project Ooblo.xcodeproj -scheme Ooblo -configuration Release \
     -destination 'generic/platform=macOS' -derivedDataPath .build/DerivedData \
     CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO build
 
-app=.build/DerivedData/Build/Products/Release/Ooblo.app
-info="$app/Contents/Info.plist"
-test "$(plutil -extract LSUIElement raw "$info")" = true
-test "$(plutil -extract LSMinimumSystemVersion raw "$info")" = 14.0
-xcrun lipo "$app/Contents/MacOS/Ooblo" -verify_arch arm64 x86_64
+./scripts/verify-release.sh .build/DerivedData/Build/Products/Release/Ooblo.app

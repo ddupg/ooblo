@@ -21,8 +21,7 @@ app="$candidate/DerivedData/Build/Products/Release/Ooblo.app"
 info="$app/Contents/Info.plist"
 version="$(plutil -extract CFBundleShortVersionString raw "$info")"
 build="$(plutil -extract CFBundleVersion raw "$info")"
-test "$(plutil -extract LSUIElement raw "$info")" = true
-xcrun lipo "$app/Contents/MacOS/Ooblo" -verify_arch arm64 x86_64
+./scripts/verify-release.sh "$app"
 mkdir -p "$app/Contents/Resources"
 cp LICENSE "$app/Contents/Resources/LICENSE.txt"
 
@@ -73,6 +72,6 @@ PY
     printf 'Source %s\n' "$(git rev-parse HEAD)"
     printf 'Signature %s\n' "$signature"
     printf 'Notarized %s\n' "$notarized"
-    xcrun lipo "$app/Contents/MacOS/Ooblo" -archs
+    xcrun lipo -archs "$app/Contents/MacOS/Ooblo"
 } > "$candidate/build-info.txt"
 printf 'Candidate written to %s\n' "$candidate"
