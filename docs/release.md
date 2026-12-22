@@ -11,7 +11,7 @@ macOS 14 and later, on Apple Silicon and Intel.
 
 ## Build a candidate
 
-Use a clean checkout with Xcode 26.3 and run the checks before packaging.
+Use a clean checkout with Xcode 27.3 and run the checks before packaging.
 
 ```sh
 ./scripts/check.sh

@@ -21,7 +21,7 @@ replace or remove them from Settings.
 
 ## Development
 
-Use Xcode 26.3 with Swift 6. Open `Ooblo.xcodeproj` or run `./scripts/check.sh`
+Use Xcode 27.3 with Swift 6. Open `Ooblo.xcodeproj` or run `./scripts/check.sh`
 to lint, test, and build. A Debug build can also simulate menu bar events.
 [Menu bar demo](Design/README.md#menu-bar)
 

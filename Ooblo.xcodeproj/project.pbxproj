@@ -15,6 +15,13 @@
 			isa = PBXBuildFile;
 			productRef = 0B1000000000000000000003 /* OobloGitHub */;
 		};
+		0B1000000000000000000031 /* ApplicationMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B1000000000000000000021 /* ApplicationMenu.swift */; };
+		0B1000000000000000000032 /* KeychainCredentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B1000000000000000000022 /* KeychainCredentials.swift */; };
+		0B1000000000000000000033 /* SystemNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B1000000000000000000023 /* SystemNotifications.swift */; };
+		0B1000000000000000000034 /* AccountSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B1000000000000000000024 /* AccountSettings.swift */; };
+		0B1000000000000000000035 /* AccountSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B1000000000000000000025 /* AccountSettingsTests.swift */; };
+		0B1000000000000000000036 /* OobloCore in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1000000000000000000041 /* OobloCore */; };
+		0B1000000000000000000037 /* OobloGitHub in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1000000000000000000042 /* OobloGitHub */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -25,6 +32,12 @@
 			path = Ooblo.app;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
+		0B1000000000000000000021 /* ApplicationMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ooblo/App/ApplicationMenu.swift; sourceTree = SOURCE_ROOT; };
+		0B1000000000000000000022 /* KeychainCredentials.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ooblo/Platform/KeychainCredentials.swift; sourceTree = SOURCE_ROOT; };
+		0B1000000000000000000023 /* SystemNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ooblo/Platform/SystemNotifications.swift; sourceTree = SOURCE_ROOT; };
+		0B1000000000000000000024 /* AccountSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ooblo/Settings/AccountSettings.swift; sourceTree = SOURCE_ROOT; };
+		0B1000000000000000000025 /* AccountSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OobloTests/AccountSettingsTests.swift; sourceTree = SOURCE_ROOT; };
+		0B1000000000000000000026 /* account-settings-tests */ = {isa = PBXFileReference; explicitFileType = compiled.mach-o.executable; includeInIndex = 0; path = "account-settings-tests"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -45,6 +58,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0B1000000000000000000043 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0B1000000000000000000036 /* OobloCore in Frameworks */,
+				0B1000000000000000000037 /* OobloGitHub in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -52,6 +74,7 @@
 			isa = PBXGroup;
 			children = (
 				0B1000000000000000000006 /* Ooblo */,
+				0B1000000000000000000025 /* AccountSettingsTests.swift */,
 				0B100000000000000000000A /* Products */,
 			);
 			sourceTree = "<group>";
@@ -60,6 +83,7 @@
 			isa = PBXGroup;
 			children = (
 				0B1000000000000000000005 /* Ooblo.app */,
+				0B1000000000000000000026 /* account-settings-tests */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -89,6 +113,24 @@
 			productReference = 0B1000000000000000000005 /* Ooblo.app */;
 			productType = "com.apple.product-type.application";
 		};
+		0B1000000000000000000045 /* AccountSettingsTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0B1000000000000000000048 /* AccountSettingsTests configurations */;
+			buildPhases = (
+				0B1000000000000000000044 /* Sources */,
+				0B1000000000000000000043 /* Frameworks */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = AccountSettingsTests;
+			packageProductDependencies = (
+				0B1000000000000000000041 /* OobloCore */,
+				0B1000000000000000000042 /* OobloGitHub */,
+			);
+			productName = "account-settings-tests";
+			productReference = 0B1000000000000000000026 /* account-settings-tests */;
+			productType = "com.apple.product-type.tool";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -117,6 +159,7 @@
 			projectRoot = "";
 			targets = (
 				0B100000000000000000000D /* Ooblo target */,
+				0B1000000000000000000045 /* AccountSettingsTests */,
 			);
 		};
 /* End PBXProject section */
@@ -135,6 +178,18 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0B1000000000000000000044 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0B1000000000000000000031 /* ApplicationMenu.swift in Sources */,
+				0B1000000000000000000032 /* KeychainCredentials.swift in Sources */,
+				0B1000000000000000000033 /* SystemNotifications.swift in Sources */,
+				0B1000000000000000000034 /* AccountSettings.swift in Sources */,
+				0B1000000000000000000035 /* AccountSettingsTests.swift in Sources */,
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
@@ -206,6 +261,16 @@
 			};
 			name = Release;
 		};
+		0B1000000000000000000046 /* AccountSettingsTests Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {PRODUCT_NAME = "account-settings-tests"; };
+			name = Debug;
+		};
+		0B1000000000000000000047 /* AccountSettingsTests Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {PRODUCT_NAME = "account-settings-tests"; };
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -227,6 +292,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		0B1000000000000000000048 /* AccountSettingsTests configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0B1000000000000000000046 /* AccountSettingsTests Debug */,
+				0B1000000000000000000047 /* AccountSettingsTests Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -242,6 +316,14 @@
 			productName = OobloCore;
 		};
 		0B1000000000000000000003 /* OobloGitHub */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OobloGitHub;
+		};
+		0B1000000000000000000041 /* OobloCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OobloCore;
+		};
+		0B1000000000000000000042 /* OobloGitHub */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OobloGitHub;
 		};
