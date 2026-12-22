@@ -12,6 +12,10 @@ and bug reports.
   and whether system notifications are enabled.
 - System notifications are optional. If enabled, macOS may display the account
   name and a notification title, including a private repository's content.
+  For click handling, the system also receives the provider and account IDs.
+  A single alert includes the item ID and timestamp. Ooblo looks up the
+  destination in the current account snapshot when you click. Summary alerts
+  open that account's local inbox without changing read state.
   Check notification previews and Lock Screen settings before enabling alerts.
 - Disconnecting removes the local credential, the account's live inbox and its
   display override. Already delivered alerts may remain in Notification Center.
