@@ -5,6 +5,8 @@ import SwiftUI
 @MainActor
 final class AppContainer: NSObject, NSWindowDelegate {
     private let coordinator: NotificationCoordinator
+    private let webhookSecrets: WebhookSecrets
+    private let delivery: WebhookDelivery
     private let settings: AccountSettings
     private let inboxPreferences: Preferences
     private let notifications: SystemNotifications
@@ -21,6 +23,12 @@ final class AppContainer: NSObject, NSWindowDelegate {
     override init() {
         let preferences = Preferences(file: ConfigurationFile(url: ConfigurationFile.location()))
         inboxPreferences = preferences
+        let secrets = WebhookSecrets()
+        webhookSecrets = secrets
+        delivery = WebhookDelivery { id, body in
+            let endpoint = try await secrets.load(id)
+            return try await WebhookClient.post(to: endpoint, body: body)
+        }
         let notifications = SystemNotifications(preferences: preferences)
         self.notifications = notifications
         coordinator = NotificationCoordinator(initiallyOnline: false) { account, activity in
@@ -41,7 +49,10 @@ final class AppContainer: NSObject, NSWindowDelegate {
                 await updateMenuBar(await coordinator.overview())
             }
         }
-        restoreTask = Task { [settings, coordinator, inboxPreferences] in
+        restoreTask = Task { [settings, coordinator, inboxPreferences, delivery] in
+            let rules = inboxPreferences.value.integrations
+            delivery.configure(rules: rules, providers: settings.providers.map(\.definition))
+            if rules.contains(where: \.enabled) { await coordinator.setActivitySink(delivery) }
             await coordinator.setReadVisibility(inboxPreferences.readVisibility)
             await settings.restore()
         }
