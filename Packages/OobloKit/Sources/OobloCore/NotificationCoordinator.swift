@@ -21,7 +21,8 @@ public actor NotificationCoordinator {
     private var activeWrites: [NotificationStore.Registration: (targets: Set<ReadTarget>, task: ReadJob)] = [:]
     private var manualRefresh: Set<AccountID> = []
     private var timer: Timer?
-    private var subscribers: [UUID: AsyncStream<Void>.Continuation] = [:]
+    private var visibility: InboxReadVisibility?
+    var subscribers: [UUID: AsyncStream<Void>.Continuation] = [:]
     private var mentionSequence: UInt64 = 0
 
     public init(initiallyOnline: Bool = true, onActivity: @escaping ActivityHandler = { _, _ in }) {
@@ -57,6 +58,7 @@ public actor NotificationCoordinator {
         }
         let registration = store.register(session.account, provider: session.provider)
         var connection = Connection(session: session, registration: registration, nextPoll: clock.now())
+        connection.includingRead = includesRead(session)
         connection.watermark = previous?.watermark
         connection.resumeRequestsAfter = previous?.resumeRequestsAfter
         connection.interval = previous?.interval ?? connection.interval
@@ -73,6 +75,24 @@ public actor NotificationCoordinator {
         activeWrites[connection.registration]?.task.cancel()
         manualRefresh.remove(id)
         store.removeAccount(id)
+        pump()
+        publish()
+    }
+
+    private func includesRead(_ session: any ProviderSession) -> Bool {
+        !session.provider.supportsReadStatus || (visibility?.showsRead(for: session.account.id) ?? true)
+    }
+
+    public func setReadVisibility(_ value: InboxReadVisibility) {
+        visibility = value
+        for (id, var connection) in connections {
+            let include = includesRead(connection.session)
+            guard include != connection.includingRead else { continue }
+            connection.includingRead = include
+            connection.validator = nil
+            if case .current = connection.state { connection.state = .waiting }
+            connections[id] = connection
+        }
         pump()
         publish()
     }
@@ -110,30 +130,6 @@ public actor NotificationCoordinator {
 
     public func inboxSnapshot() -> (store: NotificationStore, sync: SyncOverview) {
         (store, overview())
-    }
-
-    /// A coalescing stream of invalidations. Observers pull summaries or snapshots as needed.
-    public func changes() -> AsyncStream<Void> {
-        let id = UUID()
-        let (stream, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        subscribers[id] = continuation
-        continuation.onTermination = { [weak self] _ in
-            Task { await self?.removeSubscriber(id) }
-        }
-        continuation.yield()
-        return stream
-    }
-
-    #if OOBLO_BENCHMARK
-        public var observationCount: Int { subscribers.count }
-    #endif
-
-    private func removeSubscriber(_ id: UUID) {
-        subscribers.removeValue(forKey: id)
-    }
-
-    private func publish() {
-        for subscriber in subscribers.values { subscriber.yield() }
     }
 
     private func pump() {
@@ -199,17 +195,20 @@ public actor NotificationCoordinator {
         activeSyncs[registration] = Task { [weak self] in
             let result: Result<NotificationSyncResult, any Error>
             do {
-                result = .success(try await connection.session.sync(validator: connection.validator))
+                result = .success(
+                    try await connection.session.sync(
+                        validator: connection.validator, includingRead: connection.includingRead))
             } catch {
                 result = .failure(error)
             }
-            await self?.finishSync(registration, result: result)
+            await self?.finishSync(registration, includingRead: connection.includingRead, result: result)
         }
         publish()
     }
 
     private func finishSync(
-        _ registration: NotificationStore.Registration, result: Result<NotificationSyncResult, any Error>
+        _ registration: NotificationStore.Registration, includingRead: Bool,
+        result: Result<NotificationSyncResult, any Error>
     ) {
         activeSyncs.removeValue(forKey: registration)
         defer { pump() }
@@ -220,11 +219,11 @@ public actor NotificationCoordinator {
         let previous = store.snapshot(for: registration.accountID)
         var activity: [InboxNotification] = []
         switch result {
+        case .success(let update) where includingRead != connection.includingRead:
+            connection.scheduleNextPoll(update, clock: clock)
+            connection.state = .waiting
         case .success(let update) where store.apply(update, to: registration):
-            if let interval = update.pollInterval, interval > .zero {
-                connection.interval = interval
-            }
-            connection.nextPoll = clock.now() + connection.interval
+            connection.scheduleNextPoll(update, clock: clock)
             connection.validator = update.validator
             connection.failures = 0
             connection.state = .current(clock.wallTime())

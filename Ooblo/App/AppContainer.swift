@@ -40,7 +40,10 @@ final class AppContainer: NSObject, NSWindowDelegate {
                 await updateMenuBar(await coordinator.overview())
             }
         }
-        restoreTask = Task { [settings] in await settings.restore() }
+        restoreTask = Task { [settings, coordinator, inboxPreferences] in
+            await coordinator.setReadVisibility(inboxPreferences.readVisibility)
+            await settings.restore()
+        }
     }
 
     func stop() {

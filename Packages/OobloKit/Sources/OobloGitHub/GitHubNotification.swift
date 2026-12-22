@@ -38,14 +38,13 @@ struct GitHubNotification: Decodable {
         !value.isEmpty && value.utf8.allSatisfy { (48...57).contains($0) }
     }
 
-    func inboxNotification(for accountID: AccountID) -> InboxNotification {
+    func inboxNotification(for accountID: AccountID, repositoryURL: URL?) -> InboxNotification {
         let mappedReason: NotificationReason
         switch reason {
         case "mention", "team_mention": mappedReason = .mention
         case "review_requested": mappedReason = .reviewRequested
         default: mappedReason = .other(reason)
         }
-        let repositoryURL = repository.webURL
         let target = subject.target
         let destination = repositoryURL.flatMap { target?.destination(in: $0) }
         let symbol: String?

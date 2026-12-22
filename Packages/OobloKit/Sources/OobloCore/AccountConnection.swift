@@ -5,12 +5,18 @@ extension NotificationCoordinator {
         let session: any ProviderSession
         let registration: NotificationStore.Registration
         var validator: String?
+        var includingRead = true
         var interval = Duration.seconds(60)
         var nextPoll: Duration
         var state: AccountSyncState = .waiting
         var failures = 0
         var resumeRequestsAfter: Duration?
         var watermark: ActivityWatermark?
+
+        mutating func scheduleNextPoll(_ update: NotificationSyncResult, clock: PollingClock) {
+            if let suggested = update.pollInterval, suggested > .zero { interval = suggested }
+            nextPoll = clock.now() + interval
+        }
 
         func requestError(at now: Duration) -> ProviderSessionError? {
             if state == .authenticationRequired { return .authenticationRequired }

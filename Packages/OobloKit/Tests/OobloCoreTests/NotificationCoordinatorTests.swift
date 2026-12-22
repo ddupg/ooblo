@@ -77,6 +77,24 @@ private func eventually(_ condition: () async -> Bool) async throws {
     }
 }
 
+@Test func readScopeChangeDuringPollFencesOldSnapshotAndHonorsInterval() async throws {
+    let timeline = TestTimeline()
+    let coordinator = NotificationCoordinator(clock: timeline.clock)
+    let session = ControlledSession("A")
+    await coordinator.register(session)
+    try await eventually { await session.validators.count == 1 }
+    await coordinator.setReadVisibility(InboxReadVisibility())
+    try await session.resolve(.success(try session.snapshot(at: 1)))
+    try await eventually { await coordinator.overview().accounts[session.account.id] == .waiting }
+    #expect(await coordinator.overview().unread.total == 0)
+    timeline.advance(by: 10)
+    try await eventually { await session.validators.count == 2 }
+    #expect(await session.validators == [nil, nil])
+    try await session.resolve(.success(try session.snapshot(at: 2)))
+    try await eventually { await coordinator.overview().unread.total == 1 }
+    #expect(await coordinator.overview().mentionSequence == 0)
+}
+
 @Test func coalescesRefreshAndRespectsPollingAfterWakeAndReconnect() async throws {
     let timeline = TestTimeline()
     let coordinator = NotificationCoordinator(clock: timeline.clock, initiallyOnline: false)

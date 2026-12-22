@@ -85,5 +85,6 @@ private func notification(
     decoder.keyDecodingStrategy = .convertFromSnakeCase
     decoder.dateDecodingStrategy = .iso8601
     let account = AccountID(providerID: GitHubSession.definition.id, stableID: "10")
-    return try decoder.decode(GitHubNotification.self, from: data).inboxNotification(for: account)
+    let item = try decoder.decode(GitHubNotification.self, from: data)
+    return item.inboxNotification(for: account, repositoryURL: item.repository.webURL)
 }

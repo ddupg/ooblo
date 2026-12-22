@@ -4,43 +4,6 @@ import Testing
 
 @testable import OobloGitHub
 
-private actor HTTPStub {
-    struct Reply: Sendable {
-        let status: Int
-        var headers: [String: String] = [:]
-        var body = ""
-    }
-
-    private var replies: [Reply]
-    private(set) var requests: [URLRequest] = []
-
-    init(_ replies: [Reply]) {
-        self.replies = replies
-    }
-
-    nonisolated var transport: GitHubClient.Transport {
-        { try await self.send($0) }
-    }
-
-    private func send(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
-        requests.append(request)
-        let reply = try #require(replies.first)
-        replies.removeFirst()
-        let url = try #require(request.url)
-        return (
-            Data(reply.body.utf8),
-            try #require(
-                HTTPURLResponse(
-                    url: url, statusCode: reply.status, httpVersion: nil,
-                    headerFields: reply.headers))
-        )
-    }
-}
-
-private func user(_ id: Int = 10, login: String = "octocat", scopes: String = "notifications") -> HTTPStub.Reply {
-    HTTPStub.Reply(status: 200, headers: ["X-OAuth-Scopes": scopes], body: #"{"id":\#(id),"login":"\#(login)"}"#)
-}
-
 private func item(
     id: String, name: String, reason: String, updated: Int, isPull: Bool, unread: Bool = true
 ) -> String {
@@ -378,4 +341,29 @@ private func waitForInbox(_ ready: () async -> Bool) async throws {
         try #require(ContinuousClock.now < deadline)
         try await Task.sleep(for: .milliseconds(10))
     }
+}
+
+@Test func changingReadScopeDiscardsOnlyTheAffectedValidator() async throws {
+    let headers = ["X-Poll-Interval": "1", "Last-Modified": lastModified]
+    let fixture = HTTPStub([
+        user(), .init(status: 200, headers: headers, body: "[]"),
+        .init(status: 200, headers: headers, body: "[]"),
+    ])
+    let session = try await GitHubSession.authenticate(token: "test", transport: fixture.transport)
+    let coordinator = NotificationCoordinator()
+    var visibility = InboxReadVisibility()
+    await coordinator.setReadVisibility(visibility)
+    await coordinator.register(session)
+    try await waitForInbox {
+        if case .current = await coordinator.overview().accounts[session.account.id] { return true }
+        return false
+    }
+    visibility.showReadByAccount[session.account.id] = true
+    await coordinator.setReadVisibility(visibility)
+    try await waitForInbox { await fixture.requests.count >= 3 }
+    await coordinator.removeAccount(session.account.id)
+    let requests = await fixture.requests
+    #expect(requests[1].url?.query?.contains("all=false") == true)
+    #expect(requests[2].url?.query?.contains("all=true") == true)
+    #expect(requests[2].value(forHTTPHeaderField: "If-Modified-Since") == nil)
 }

@@ -70,6 +70,9 @@ struct SettingsView: View {
                 .keyboardShortcut("q")
         }
         .formStyle(.grouped)
+        .onChange(of: inboxPreferences.readVisibility) { _, value in
+            Task { await settings.setReadVisibility(value) }
+        }
         .frame(minWidth: 490, minHeight: 350)
         .task {
             for await _ in await settings.updates() {
@@ -109,6 +112,8 @@ struct SettingsView: View {
                 Text("Unread only").tag(false)
                 Text("Read and unread").tag(true)
             }
+            Text("Changes to read history take effect at the next allowed sync.")
+                .font(.caption).foregroundStyle(.secondary)
             ForEach(sortedAccounts.filter { $0.id.providerID == provider.id }) { account in
                 Picker(
                     account.name,
