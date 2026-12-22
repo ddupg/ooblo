@@ -20,7 +20,7 @@ private let examples = URL(fileURLWithPath: #filePath)
     #expect(try decoder.decode(Configuration.self, from: minimal) == Configuration())
 }
 
-@Test(arguments: ["future", "override", "unknown"])
+@Test(arguments: ["future", "override", "unknown", "endpoint"])
 func invalidConfiguration(_ name: String) throws {
     let data = try Data(contentsOf: examples.appendingPathComponent("fixtures/invalid-\(name).json"))
     #expect(throws: DecodingError.self) { try JSONDecoder().decode(Configuration.self, from: data) }

@@ -2,13 +2,14 @@ import Foundation
 
 /// The on-disk contract is independent of the in-memory ID and dictionary encodings.
 public struct Configuration: Codable, Equatable, Sendable {
+    public var integrations: [IntegrationRule] = []
     public var notificationsEnabled = false
     public var readVisibility = InboxReadVisibility()
 
     public init() {}
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case version, notifications, providers
+        case version, notifications, providers, integrations
     }
 
     public init(from decoder: Decoder) throws {
@@ -22,6 +23,13 @@ public struct Configuration: Codable, Equatable, Sendable {
         let fields = try decoder.configurationFields(CodingKeys.self)
         if fields.contains(.notifications) {
             notificationsEnabled = try fields.decode(Alerts.self, forKey: .notifications).enabled
+        }
+        if fields.contains(.integrations) {
+            integrations = try fields.decode([IntegrationRule].self, forKey: .integrations)
+            guard Set(integrations.map(\.id)).count == integrations.count else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .integrations, in: fields, debugDescription: "Duplicate rule ID")
+            }
         }
         if fields.contains(.providers) {
             for (name, settings) in try fields.decode([String: Provider].self, forKey: .providers) {
@@ -41,6 +49,7 @@ public struct Configuration: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(1, forKey: .version)
+        if !integrations.isEmpty { try fields.encode(integrations, forKey: .integrations) }
         try fields.encode(Alerts(enabled: notificationsEnabled), forKey: .notifications)
         var providers: [String: Provider] = [:]
         for (provider, value) in readVisibility.showReadByProvider {
