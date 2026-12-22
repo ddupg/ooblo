@@ -15,7 +15,10 @@ xcrun swiftc -swift-version 6 -o .build/menu-bar-animation-tests \
 .build/menu-bar-animation-tests
 xcodebuild -project Ooblo.xcodeproj -scheme Ooblo -configuration Release \
     -destination 'generic/platform=macOS' -derivedDataPath .build/DerivedData \
-    CODE_SIGNING_ALLOWED=NO build
+    CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO build
 
-info=.build/DerivedData/Build/Products/Release/Ooblo.app/Contents/Info.plist
+app=.build/DerivedData/Build/Products/Release/Ooblo.app
+info="$app/Contents/Info.plist"
 test "$(plutil -extract LSUIElement raw "$info")" = true
+test "$(plutil -extract LSMinimumSystemVersion raw "$info")" = 14.0
+xcrun lipo "$app/Contents/MacOS/Ooblo" -verify_arch arm64 x86_64
