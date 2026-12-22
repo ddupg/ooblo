@@ -11,7 +11,7 @@
         private let input = FileHandle.standardInput
         private var commands = ""
         private var rendered = false
-        private let preferences = InboxPreferences(preferences: UserDefaults(suiteName: UUID().uuidString)!)
+        private let preferences = Preferences(file: nil)
         private var menuBar: MenuBarController?
         private weak var lastPanel: NSViewController?
 

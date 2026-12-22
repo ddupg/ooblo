@@ -19,7 +19,7 @@ struct InboxView: View {
     @State private var alertUnavailable = false
     private let navigation: InboxNavigation?
     private let size: CGSize
-    private let inboxPreferences: InboxPreferences?
+    private let inboxPreferences: Preferences?
     private let updates: (() async -> AsyncStream<InboxData>)?
     private let refresh: ((InboxScope) -> Void)?
     private let openSettings: (() -> Void)?
@@ -30,7 +30,7 @@ struct InboxView: View {
         size: CGSize,
         navigation: InboxNavigation? = nil,
         data: InboxData = InboxData(store: NotificationStore()),
-        inboxPreferences: InboxPreferences? = nil,
+        inboxPreferences: Preferences? = nil,
         updates: (() async -> AsyncStream<InboxData>)? = nil,
         refresh: ((InboxScope) -> Void)? = nil,
         openSettings: (() -> Void)? = nil,

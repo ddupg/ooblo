@@ -170,31 +170,75 @@ enum AccountSettingsTests {
         let suite = "io.github.ddupg.Ooblo.test.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let preference = SystemNotifications(preferences: defaults)
-        try check(!preference.isEnabled, "system alerts start disabled")
-        preference.isEnabled = true
-        try check(SystemNotifications(preferences: defaults).isEnabled, "alert preference persists")
-        preference.isEnabled = false
-        try check(!SystemNotifications(preferences: defaults).isEnabled, "turn alerts off")
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let file = ConfigurationFile(
+            url: ConfigurationFile.location(home: home, environment: ["XDG_CONFIG_HOME": "relative"]))
+        try check(file.url.path == home.path + "/.config/ooblo/config.json", "relative paths are ignored")
+        let xdg = ConfigurationFile.location(environment: ["XDG_CONFIG_HOME": home.path])
+        try check(xdg.path == home.path + "/ooblo/config.json", "absolute XDG path")
+        let inbox = Preferences(file: file, defaults: defaults)
+        let alerts = SystemNotifications(preferences: inbox)
+        try check(!alerts.isEnabled && !FileManager.default.fileExists(atPath: file.url.path), "lazy defaults")
+        inbox.notificationsEnabled = true
+        try check(alerts.isEnabled && (try file.load(migrating: defaults)).notificationsEnabled, "live alerts persist")
+        inbox.notificationsEnabled = false
+        try check(!alerts.isEnabled, "turn alerts off")
 
         let github = GitHubSession.definition.id
         let work = AccountID(providerID: github, stableID: "shared")
         let personal = AccountID(providerID: github, stableID: "personal")
         let other = AccountID(providerID: ProviderID("mail"), stableID: "shared")
-        let inbox = InboxPreferences(preferences: defaults)
         try check(!inbox.readVisibility.showsRead(for: work), "inbox defaults to unread only")
         inbox.readVisibility.showReadByProvider[github] = true
         try check(!inbox.readVisibility.showsRead(for: other), "provider defaults are isolated")
         inbox.readVisibility.showReadByProvider[other.providerID] = true
         inbox.readVisibility.showReadByAccount[work] = false
 
-        let restored = InboxPreferences(preferences: defaults)
+        let restored = Preferences(file: file, defaults: defaults)
         try check(restored.readVisibility.showsRead(for: personal), "provider default persists")
         try check(!restored.readVisibility.showsRead(for: work), "explicit unread-only override persists")
         try check(restored.readVisibility.showsRead(for: other), "same account ID in another provider is isolated")
         restored.readVisibility.showReadByAccount[work] = nil
-        let inherited = InboxPreferences(preferences: defaults)
+        let inherited = Preferences(file: file, defaults: defaults)
         try check(inherited.readVisibility.showsRead(for: work), "clearing the override restores inheritance")
+        try migrate(file, defaults, inbox.value)
+    }
+
+    @MainActor
+    private static func migrate(_ file: ConfigurationFile, _ defaults: UserDefaults, _ original: Configuration) throws {
+        let key = "InboxReadVisibility"
+        let enabled = "SystemNotificationsEnabled"
+        defaults.set(try JSONEncoder().encode(original.readVisibility), forKey: key)
+        try FileManager.default.removeItem(at: file.url)
+        defaults.set("bad", forKey: enabled)
+        let invalidLegacy = Preferences(file: file, defaults: defaults)
+        try check(invalidLegacy.problem != nil && defaults.data(forKey: key) != nil, "retain invalid legacy settings")
+        defaults.set(false, forKey: enabled)
+        let migrated = Preferences(file: file, defaults: defaults)
+        try check(migrated.value == original && migrated.problem == nil, "import existing overrides and explicit false")
+        try check(
+            defaults.object(forKey: key) == nil && defaults.object(forKey: enabled) == nil, "retire migrated keys")
+        defaults.set(true, forKey: enabled)
+        try check(try file.load(migrating: defaults) == original, "existing file wins")
+        for invalid in ["{", #"{"version":2}"#, #"{"version":1,"providers":false}"#] {
+            let bytes = Data(invalid.utf8)
+            try bytes.write(to: file.url)
+            let broken = Preferences(file: file, defaults: defaults)
+            broken.notificationsEnabled = true
+            try check(broken.problem != nil && (try Data(contentsOf: file.url)) == bytes, "preserve invalid files")
+        }
+        let blocked = ConfigurationFile(url: file.url.appendingPathComponent("config.json"))
+        let failed = Preferences(file: blocked, defaults: defaults)
+        try check(failed.problem != nil && defaults.bool(forKey: enabled), "retain source on failure")
+        let active = Preferences(
+            file: ConfigurationFile(url: file.url.deletingLastPathComponent().appendingPathComponent("new.json")),
+            defaults: defaults)
+        try check(active.notificationsEnabled, "migrate true")
+        try FileManager.default.removeItem(at: file.url.deletingLastPathComponent())
+        try Data().write(to: file.url.deletingLastPathComponent())
+        active.notificationsEnabled = false
+        try check(active.problem != nil && active.notificationsEnabled, "publish only after a successful save")
     }
 
     @MainActor

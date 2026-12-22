@@ -4,7 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     let settings: AccountSettings
     let notifications: SystemNotifications
-    let inboxPreferences: InboxPreferences
+    let inboxPreferences: Preferences
 
     @State private var accounts: [AccountID: AccountSyncState] = [:]
     @State private var token = ""
@@ -31,7 +31,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        @Bindable var preferences = notifications
+        @Bindable var preferences = inboxPreferences
         return Form {
             ForEach(settings.providers) { provider in accountSection(provider) }
             if let problem = settings.problem { Text(problem).foregroundStyle(.red) }
@@ -40,9 +40,10 @@ struct SettingsView: View {
                 inboxSection(for: provider)
             }
 
+            if let problem = preferences.problem { Text(problem).foregroundStyle(.red) }
             Section("Notifications") {
-                Toggle("Show system notifications", isOn: $preferences.isEnabled)
-                    .onChange(of: preferences.isEnabled) { _, enabled in updateNotifications(enabled) }
+                Toggle("Show system notifications", isOn: $preferences.notificationsEnabled)
+                    .onChange(of: preferences.notificationsEnabled) { _, enabled in updateNotifications(enabled) }
                 if let permissionMessage {
                     Text(permissionMessage).foregroundStyle(.secondary)
                 }

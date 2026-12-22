@@ -6,7 +6,7 @@ import SwiftUI
 final class AppContainer: NSObject, NSWindowDelegate {
     private let coordinator: NotificationCoordinator
     private let settings: AccountSettings
-    private let inboxPreferences = InboxPreferences()
+    private let inboxPreferences: Preferences
     private let notifications: SystemNotifications
     private let navigation = InboxNavigation()
     private var alertTask: Task<Void, Never>?
@@ -19,7 +19,9 @@ final class AppContainer: NSObject, NSWindowDelegate {
     private var mentionSequence: UInt64 = 0
 
     override init() {
-        let notifications = SystemNotifications()
+        let preferences = Preferences(file: ConfigurationFile(url: ConfigurationFile.location()))
+        inboxPreferences = preferences
+        let notifications = SystemNotifications(preferences: preferences)
         self.notifications = notifications
         coordinator = NotificationCoordinator(initiallyOnline: false) { account, activity in
             await notifications.deliver(for: account, activity: activity)
