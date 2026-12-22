@@ -123,7 +123,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
 
     #if OOBLO_BENCHMARK
         func openBenchmarkPopover() -> Bool {
-            if popover == nil { togglePopover() }
+            showPopover()
             return popover?.isShown == true
         }
     #endif
@@ -144,7 +144,13 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             popover.performClose(nil)
             return
         }
-        guard let makeContent, let button = statusItem.button, let window = button.window else { return }
+        showPopover()
+    }
+
+    func showPopover() {
+        guard popover == nil, let makeContent, let button = statusItem.button, let window = button.window else {
+            return
+        }
         let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
         let center = NSPoint(x: anchor.midX, y: anchor.midY)
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? window.screen else {

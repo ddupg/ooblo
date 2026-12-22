@@ -9,6 +9,8 @@ final class AppContainer: NSObject, NSWindowDelegate {
     private let settings: AccountSettings
     private let inboxPreferences = InboxPreferences()
     private let notifications: SystemNotifications
+    private let navigation = InboxNavigation()
+    private var alertTask: Task<Void, Never>?
     private var menuBar: MenuBarController?
     private var events: SystemSyncEvents?
     private var overviewTask: Task<Void, Never>?
@@ -46,7 +48,38 @@ final class AppContainer: NSObject, NSWindowDelegate {
         }
     }
 
+    func openAlert(_ payload: Data) {
+        alertTask?.cancel()
+        alertTask = Task { [weak self, restoreTask, coordinator] in
+            await restoreTask?.value
+            guard !Task.isCancelled, let self else { return }
+            let alert = try? JSONDecoder().decode(NotificationAlert.self, from: payload)
+            let destination: NotificationAlert.Destination
+            if let alert {
+                destination = await coordinator.destination(for: alert)
+            } else {
+                destination = .unavailable(nil)
+            }
+            guard !Task.isCancelled else { return }
+            switch destination {
+            case .open(let url, let target):
+                if NSWorkspace.shared.open(url) {
+                    if let target { _ = await coordinator.markRead([target]) }
+                    return
+                }
+                navigation.show(alert?.accountID, unavailable: true)
+            case .inbox(let id):
+                navigation.show(id, unavailable: false)
+            case .unavailable(let id):
+                navigation.show(id, unavailable: true)
+            }
+            menuBar?.showPopover()
+        }
+    }
+
     func stop() {
+        alertTask?.cancel()
+        alertTask = nil
         overviewTask?.cancel()
         overviewTask = nil
         restoreTask?.cancel()
@@ -78,6 +111,7 @@ final class AppContainer: NSObject, NSWindowDelegate {
     private func makeInbox(size: NSSize) -> InboxView {
         InboxView(
             size: size,
+            navigation: navigation,
             inboxPreferences: inboxPreferences,
             updates: { [coordinator] in await InboxData.updates(from: coordinator) },
             refresh: { [weak self, coordinator] scope in
