@@ -27,6 +27,11 @@ cp LICENSE "$app/Contents/Resources/LICENSE.txt"
 
 if [[ -n "$identity" ]]; then
     codesign --force --options runtime --timestamp --sign "$identity" "$app"
+    details="$(codesign --display --verbose=4 "$app" 2>&1)"
+    if ! grep -q '^Authority=Developer ID Application:' <<< "$details"; then
+        echo "Expected a Developer ID Application signature." >&2
+        exit 1
+    fi
     signature='Developer ID'
 else
     codesign --force --options runtime --sign - "$app"
@@ -42,16 +47,23 @@ notarized=no
 if [[ -n "$profile" ]]; then
     xcrun notarytool submit "$archive" --keychain-profile "$profile" --wait
     xcrun stapler staple "$app"
-    xcrun stapler validate "$app"
-    codesign --verify --strict --deep "$app"
-    spctl --assess --type execute "$app"
     ditto -c -k --sequesterRsrc --keepParent "$app" "$candidate/stapled.zip"
     mv "$candidate/stapled.zip" "$archive"
     notarized=yes
 fi
 
 (cd "$candidate" && shasum -a 256 "$asset" > "$asset.sha256")
-/usr/bin/python3 - "$candidate" "$asset" "$version" <<'PY'
+(cd "$candidate" && shasum -a 256 -c "$asset.sha256")
+ditto -x -k "$archive" "$candidate/verified"
+verified="$candidate/verified/Ooblo.app"
+./scripts/verify-release.sh "$verified"
+codesign --verify --strict --deep "$verified"
+if [[ "$notarized" == yes ]]; then
+    xcrun stapler validate "$verified"
+    spctl --assess --type execute "$verified"
+fi
+
+/usr/bin/python3 - "$candidate" "$asset" "$version" "$notarized" <<'PY'
 from pathlib import Path
 import sys
 
@@ -59,7 +71,10 @@ candidate, asset, version = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 checksum = (candidate / (asset + ".sha256")).read_text().split()[0]
 template = Path("packaging/ooblo.rb.in").read_text()
 release_url = f"https://github.com/ddupg/ooblo/releases/download/v{version}/{asset}"
-for name, url in (("local", (candidate / asset).as_uri()), ("distribution", release_url)):
+casks = {"local": (candidate / asset).as_uri()}
+if sys.argv[4] == "yes":
+    casks["distribution"] = release_url
+for name, url in casks.items():
     directory = candidate / name
     directory.mkdir()
     (directory / "ooblo.rb").write_text(
