@@ -199,25 +199,52 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
 
 @Test func distinguishesAuthenticationRateLimitAndPermissionErrors() async throws {
     let fixture = HTTPStub([
-        user(),
-        .init(status: 401),
-        .init(status: 403, headers: ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "2000000000"]),
-        .init(status: 403, body: #"{"message":"You have exceeded a secondary rate limit."}"#),
-        .init(status: 403),
+        user(), .init(status: 401),
+        user(), .init(status: 403, headers: ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "2000000000"]),
+        user(), .init(status: 403, body: #"{"message":"You have exceeded a secondary rate limit."}"#),
+        user(), .init(status: 403),
+    ])
+    func sync() async throws {
+        let session = try await GitHubSession.authenticate(token: "test-token", transport: fixture.transport)
+        _ = try await session.sync(validator: nil)
+    }
+    await #expect(throws: ProviderSessionError.authenticationRequired) { try await sync() }
+    await #expect(throws: ProviderSessionError.rateLimited(retryAt: Date(timeIntervalSince1970: 2_000_000_000))) {
+        try await sync()
+    }
+    await #expect(throws: ProviderSessionError.rateLimited(retryAt: nil)) { try await sync() }
+    await #expect(throws: GitHubError.httpStatus(403)) { try await sync() }
+}
+
+@Test(arguments: [true, false])
+func throttlingIsSharedAcrossLinkLookupsAndWrites(lookupFirst: Bool) async throws {
+    let release = """
+        [{"id":"11","reason":"subscribed","unread":true,"updated_at":"2026-01-02T03:04:55Z",
+          "repository":{"id":42,"full_name":"demo/shared"},
+          "subject":{"title":"v1","type":"Release","url":"https://api.github.com/repos/demo/shared/releases/42"}}]
+        """
+    let fixture = HTTPStub([
+        user(), .init(status: 200, body: release), .init(status: 429, headers: ["Retry-After": "3600"]),
     ])
     let session = try await GitHubSession.authenticate(token: "test-token", transport: fixture.transport)
-    await #expect(throws: ProviderSessionError.authenticationRequired) {
-        try await session.sync(validator: nil)
+    let id = NotificationID(accountID: session.account.id, remoteID: "11")
+    let coordinator = NotificationCoordinator()
+    await coordinator.register(session)
+    try await waitForInbox { await coordinator.overview().unread.total == 1 }
+    func lookup() async throws {
+        _ = try await coordinator.resolveLink(for: id)
     }
-    await #expect(throws: ProviderSessionError.rateLimited(retryAt: Date(timeIntervalSince1970: 2_000_000_000))) {
-        try await session.sync(validator: nil)
+    func write() async throws {
+        try #require(await coordinator.markRead([id])[id]).get()
     }
+    await #expect(throws: ProviderSessionError.self) {
+        if lookupFirst { try await lookup() } else { try await write() }
+    }
+    #expect(await coordinator.overview().accounts[session.account.id] == .retrying)
     await #expect(throws: ProviderSessionError.rateLimited(retryAt: nil)) {
-        try await session.sync(validator: nil)
+        if lookupFirst { try await write() } else { try await lookup() }
     }
-    await #expect(throws: GitHubError.httpStatus(403)) {
-        try await session.sync(validator: nil)
-    }
+    #expect(await fixture.requests.count == 3)
 }
 
 @Test func writesOnlyExactThreadsWithTheirOwnAccountCredentials() async throws {

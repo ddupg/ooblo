@@ -4,18 +4,6 @@ import Foundation
 public actor NotificationCoordinator {
     public typealias ActivityHandler = @Sendable (NotificationAccount, [InboxNotification]) -> Void
 
-    private struct Connection {
-        let session: any ProviderSession
-        let registration: NotificationStore.Registration
-        var validator: String?
-        var interval = Duration.seconds(60)
-        var nextPoll: Duration
-        var state: AccountSyncState = .waiting
-        var failures = 0
-        var resumeWritesAfter: Duration?
-        var watermark: ActivityWatermark?
-    }
-
     private typealias ReadJob = Task<NotificationActionResults, Never>
 
     private struct Timer {
@@ -70,7 +58,7 @@ public actor NotificationCoordinator {
         let registration = store.register(session.account, provider: session.provider)
         var connection = Connection(session: session, registration: registration, nextPoll: clock.now())
         connection.watermark = previous?.watermark
-        connection.resumeWritesAfter = previous?.resumeWritesAfter
+        connection.resumeRequestsAfter = previous?.resumeRequestsAfter
         connection.interval = previous?.interval ?? connection.interval
         // A credential replacement retains the account's known polling floor.
         connection.nextPoll = max(previous?.nextPoll ?? connection.nextPoll, connection.nextPoll)
@@ -245,20 +233,22 @@ public actor NotificationCoordinator {
                 activity = watermark.advance(with: snapshot, previous: previous)
                 connection.watermark = watermark
             }
-        case .failure(ProviderSessionError.authenticationRequired):
-            connection.state = .authenticationRequired
+        case .failure(let error) where connection.recordFailure(error, clock: clock):
             manualRefresh.remove(registration.accountID)
-        case .failure(ProviderSessionError.rateLimited(let retryAt)):
-            let seconds = max(retryAt?.timeIntervalSince(clock.wallTime()) ?? 60, 0)
-            let now = clock.now()
-            connection.nextPoll = now + max(connection.interval, .seconds(seconds))
-            connection.resumeWritesAfter = now + .seconds(seconds)
-            connection.state = .retrying
+            connection.nextPoll = max(connection.nextPoll, clock.now() + connection.interval)
         default:
             connection.failures = min(connection.failures + 1, 6)
             let backoff = Duration.seconds(min(15 * (1 << (connection.failures - 1)), 300))
             connection.nextPoll = clock.now() + max(connection.interval, backoff)
             connection.state = .retrying
+        }
+        // A link request can finish while the poll is in flight.
+        let oldState = connections[registration.accountID]?.state
+        if oldState == .authenticationRequired || connection.state == .authenticationRequired {
+            connection.state = .authenticationRequired
+        } else if let resume = connection.resumeRequestsAfter, resume > clock.now() {
+            connection.state = .retrying
+            connection.nextPoll = max(connection.nextPoll, resume)
         }
         connections[registration.accountID] = connection
         if activity.contains(where: { $0.reason == .mention }) {
@@ -277,8 +267,19 @@ extension NotificationCoordinator {
         case .deferred(let endpoint):
             guard let connection = connections[id.accountID] else { throw NotificationLinkError.unavailable }
             guard isOnline else { throw NotificationLinkError.offline }
-            guard connection.state != .authenticationRequired else { throw ProviderSessionError.authenticationRequired }
-            let url = try await connection.session.resolveLink(endpoint, for: id)
+            if let error = connection.requestError(at: clock.now()) { throw error }
+            let url: URL
+            do {
+                url = try await connection.session.resolveLink(endpoint, for: id)
+            } catch {
+                guard var current = connections[id.accountID], current.registration == connection.registration,
+                    current.recordFailure(error, clock: clock)
+                else { throw error }
+                connections[id.accountID] = current
+                pump()
+                publish()
+                throw error
+            }
             try Task.checkCancellation()
             guard connections[id.accountID]?.registration == connection.registration,
                 store.notification(id)?.link == link
@@ -340,11 +341,8 @@ extension NotificationCoordinator {
             return failures(for: ids, with: MarkReadError.accountUnavailable)
         }
         guard isOnline else { return failures(for: ids, with: MarkReadError.offline) }
-        guard connection.state != .authenticationRequired else {
-            return failures(for: ids, with: ProviderSessionError.authenticationRequired)
-        }
-        if let resume = connection.resumeWritesAfter, clock.now() < resume {
-            return failures(for: ids, with: ProviderSessionError.rateLimited(retryAt: nil))
+        if let error = connection.requestError(at: clock.now()) {
+            return failures(for: ids, with: error)
         }
 
         // A poll or another write can change the thread while this job waits.
@@ -363,7 +361,7 @@ extension NotificationCoordinator {
                 ($0, response[$0] ?? .failure(MarkReadError.notificationUnavailable))
             })
         for outcome in results.values {
-            if case .failure(let error) = outcome { recordWriteFailure(error, for: &current) }
+            if case .failure(let error) = outcome { current.recordFailure(error, clock: clock) }
         }
         // Reconcile with GitHub after both successes and uncertain transport failures.
         current.validator = nil
@@ -371,21 +369,6 @@ extension NotificationCoordinator {
         connections[accountID] = current
         publish()
         return results.merging(skipped) { first, _ in first }
-    }
-
-    private func recordWriteFailure(_ error: any Error, for connection: inout Connection) {
-        switch error {
-        case ProviderSessionError.authenticationRequired:
-            connection.state = .authenticationRequired
-        case ProviderSessionError.rateLimited(let retryAt):
-            let seconds = max(retryAt?.timeIntervalSince(clock.wallTime()) ?? 60, 0)
-            let retry = clock.now() + .seconds(seconds)
-            connection.resumeWritesAfter = max(connection.resumeWritesAfter ?? retry, retry)
-            connection.nextPoll = max(connection.nextPoll, retry)
-            if connection.state != .authenticationRequired { connection.state = .retrying }
-        default:
-            break
-        }
     }
 
     private func failures(
