@@ -5,6 +5,7 @@ import UserNotifications
 
 @Observable @MainActor
 final class SystemNotifications {
+    nonisolated static let destinationKey = "ooblo.destination"
     private static let enabledKey = "SystemNotificationsEnabled"
     private let preferences: UserDefaults
     var isEnabled: Bool {
@@ -28,7 +29,11 @@ final class SystemNotifications {
         else {
             return
         }
+        guard let alert = NotificationAlert(accountID: account.id, activity: activity),
+            let payload = try? JSONEncoder().encode(alert)
+        else { return }
         let content = UNMutableNotificationContent()
+        content.userInfo = [Self.destinationKey: payload]
         content.title = activity.count == 1 ? newest.title : "\(activity.count) new notifications"
         content.subtitle = account.name
         if activity.count > 1 { content.body = newest.title }

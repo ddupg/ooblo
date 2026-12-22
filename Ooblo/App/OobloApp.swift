@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UserNotifications
 
 @main
 enum OobloApp {
@@ -29,7 +30,30 @@ enum OobloApp {
 }
 
 @MainActor
-private final class AppDelegate: NSObject, NSApplicationDelegate {
+private final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    private var pendingResponse: Data?
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        UNUserNotificationCenter.current().delegate = self
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
+    ) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let info = response.notification.request.content.userInfo
+        let data = info[SystemNotifications.destinationKey] as? Data ?? Data()
+        await handleResponse(data)
+    }
+
+    private func handleResponse(_ data: Data) {
+        if let runtime {
+            runtime.openAlert(data)
+        } else {
+            pendingResponse = data
+        }
+    }
+
     private var runtime: AppContainer?
     #if DEBUG
         private var demoMenuBar: MenuBarController?
@@ -52,6 +76,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         let runtime = AppContainer()
         self.runtime = runtime
         runtime.start()
+        if let pendingResponse {
+            self.pendingResponse = nil
+            runtime.openAlert(pendingResponse)
+        }
     }
 
     @objc func showSettings(_ sender: Any?) {
