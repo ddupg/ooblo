@@ -29,9 +29,9 @@ final class AppContainer: NSObject, NSWindowDelegate {
     }
 
     func start() {
-        menuBar = MenuBarController { [weak self] in
+        menuBar = MenuBarController { [weak self] size in
             guard let self else { return NSViewController() }
-            return NSHostingController(rootView: makeInbox())
+            return NSHostingController(rootView: makeInbox(size: size))
         }
         overviewTask = Task { [weak self, coordinator] in
             for await _ in await coordinator.changes() {
@@ -71,8 +71,9 @@ final class AppContainer: NSObject, NSWindowDelegate {
         }
     }
 
-    private func makeInbox() -> InboxView {
+    private func makeInbox(size: NSSize) -> InboxView {
         InboxView(
+            size: size,
             updates: { [coordinator] in await InboxData.updates(from: coordinator) },
             refresh: { [weak self, coordinator] scope in
                 self?.menuBar?.indicateSync()

@@ -38,7 +38,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
             if CommandLine.arguments.contains("--menu-bar-demo") {
                 let demo = MenuBarDemo()
-                let menuBar = MenuBarController { NSHostingController(rootView: MenuBarDemoPanel(demo: demo)) }
+                let menuBar = MenuBarController { size in
+                    NSHostingController(rootView: MenuBarDemoPanel(demo: demo, width: size.width))
+                }
                 demo.menuBar = menuBar
                 demoMenuBar = menuBar
                 self.demo = demo
@@ -64,6 +66,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 #if DEBUG
     private struct MenuBarDemoPanel: View {
         let demo: MenuBarDemo
+        let width: CGFloat
 
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
@@ -77,7 +80,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             .padding(16)
-            .frame(width: 400)
+            .frame(width: width)
         }
     }
 #endif

@@ -36,10 +36,11 @@
         }
 
         func applicationDidFinishLaunching(_ notification: Notification) {
-            let menuBar = MenuBarController { [weak self] in
+            let menuBar = MenuBarController { [weak self] size in
                 guard let self else { return NSViewController() }
                 let panel = NSHostingController(
                     rootView: InboxView(
+                        size: size,
                         data: latest,
                         updates: { [coordinator] in await InboxData.updates(from: coordinator) },
                         markRead: { [coordinator] in await coordinator.markRead($0) }))
@@ -133,6 +134,9 @@
             }
             panel.view.layoutSubtreeIfNeeded()
             panel.view.window?.displayIfNeeded()
+            if let window = panel.view.window, let screen = window.screen, !screen.frame.contains(window.frame) {
+                throw BenchmarkFailure.clippedPopover
+            }
             let timeout = ContinuousClock.now + .seconds(2)
             while await coordinator.observationCount == 0 {
                 guard ContinuousClock.now < timeout else { throw BenchmarkFailure.missingObserver }
@@ -157,7 +161,7 @@
         }
 
         private enum BenchmarkFailure: Error {
-            case open, missingObserver, retainedPanelOrObserver, write, command
+            case open, clippedPopover, missingObserver, retainedPanelOrObserver, write, command
         }
     }
 
