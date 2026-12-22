@@ -13,6 +13,7 @@ public actor NotificationCoordinator {
 
     private let clock: PollingClock
     private let maxConcurrentSyncs: Int
+    private var activitySink: (any ActivitySink)?
     private var deliveries: ActivityDelivery
     private var isOnline: Bool
     private var store = NotificationStore()
@@ -51,6 +52,10 @@ public actor NotificationCoordinator {
         for subscriber in subscribers.values { subscriber.finish() }
     }
 
+    public func setActivitySink(_ sink: (any ActivitySink)?) {
+        activitySink = sink
+    }
+
     public func register(_ session: any ProviderSession) {
         let id = session.account.id
         let previous = connections[id]
@@ -78,6 +83,7 @@ public actor NotificationCoordinator {
         activeSyncs[connection.registration]?.cancel()
         activeWrites[connection.registration]?.task.cancel()
         manualRefresh.remove(id)
+        activitySink?.cancel(for: id)
         store.removeAccount(id)
         pump()
         publish()
@@ -238,7 +244,7 @@ public actor NotificationCoordinator {
                 var watermark = connection.watermark ?? ActivityWatermark()
                 activity = watermark.advance(
                     with: snapshot, previous: previous,
-                    supportsReadStatus: connection.session.provider.supportsReadStatus)
+                    includingRead: includingRead)
                 connection.watermark = watermark
             }
         case .failure(let error) where connection.recordFailure(error, clock: clock):
@@ -259,6 +265,7 @@ public actor NotificationCoordinator {
             connection.nextPoll = max(connection.nextPoll, resume)
         }
         connections[registration.accountID] = connection
+        activity = connection.alerts(afterForwarding: activity, to: activitySink)
         if activity.contains(where: { $0.isUnread && $0.reason == .mention }) {
             mentionSequence &+= 1
         }

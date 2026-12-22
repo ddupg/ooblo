@@ -83,6 +83,7 @@ public struct InboxNotification: Identifiable, Sendable {
     public let title: String
     public let link: NotificationLink?
     public let reference: String?
+    public let activityMetadata: (any ActivityMetadata)?
     public let icon: NotificationIcon?
     public let updatedAt: Date
     public let reason: NotificationReason
@@ -95,6 +96,7 @@ public struct InboxNotification: Identifiable, Sendable {
         title: String,
         link: NotificationLink? = nil,
         reference: String? = nil,
+        activityMetadata: (any ActivityMetadata)? = nil,
         icon: NotificationIcon? = nil,
         updatedAt: Date,
         reason: NotificationReason,
@@ -106,6 +108,7 @@ public struct InboxNotification: Identifiable, Sendable {
         self.title = title
         self.link = link
         self.reference = reference
+        self.activityMetadata = activityMetadata
         self.icon = icon
         self.updatedAt = updatedAt
         self.reason = reason

@@ -359,3 +359,34 @@ private func eventually(_ condition: () async -> Bool) async throws {
     let stale = try #require(await coordinator.markRead([latest])[id])
     #expect(throws: MarkReadError.accountUnavailable) { try stale.get() }
 }
+
+@Test func activitySurvivesReconnectAndDoesNotDependOnAlerts() async throws {
+    let timeline = TestTimeline()
+    let sink = ActivityRecorder()
+    let coordinator = NotificationCoordinator(clock: timeline.clock) { _, _ in
+        Issue.record("Updated read rows must not generate system alerts")
+    }
+    await coordinator.setActivitySink(sink)
+    let accounts = [ControlledSession("A"), ControlledSession("B")]
+    for session in accounts { await coordinator.register(session) }
+    for round in 1...3 {
+        if round == 2 { await coordinator.setOnline(false) }
+        timeline.advance(by: 10)
+        await coordinator.setOnline(true)
+        for session in accounts {
+            try await eventually { await session.validators.count == round }
+            let item = StubProvider.item("same", account: session.account, time: Double(round), unread: false)
+            let snapshot = try StubProvider.snapshot(session.account, [item])
+            try await session.resolve(
+                .success(NotificationSyncResult(update: .snapshot(snapshot), pollInterval: .seconds(10))))
+            try await eventually {
+                await coordinator.overview().accounts[session.account.id] == .current(timeline.clock.wallTime())
+            }
+        }
+    }
+    await coordinator.removeAccount(accounts[0].account.id)
+    #expect(sink.cancellations == [accounts[0].account.id])
+    #expect(sink.events.map(\.account.name) == ["A", "B", "A", "B"])
+    #expect(Set(sink.events.map(\.id)).count == 4)
+    #expect(sink.events.map(\.notification.updatedAt.timeIntervalSince1970) == [2, 2, 3, 3])
+}
