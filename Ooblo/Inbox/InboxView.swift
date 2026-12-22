@@ -211,6 +211,7 @@ extension InboxView {
             if !accounts.isEmpty {
                 groupingMenu(presentation)
                 Button {
+                    reading.clearFeedback()
                     refresh?(scope)
                 } label: {
                     Image(systemName: "arrow.clockwise")

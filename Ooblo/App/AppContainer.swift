@@ -15,6 +15,7 @@ final class AppContainer: NSObject, NSWindowDelegate {
     private var overviewTask: Task<Void, Never>?
     private var restoreTask: Task<Void, Never>?
     private var settingsWindow: NSWindow?
+    private var refreshSequence: UInt64 = 0
     private var mentionSequence: UInt64 = 0
 
     override init() {
@@ -98,6 +99,10 @@ final class AppContainer: NSObject, NSWindowDelegate {
             events = SystemSyncEvents(coordinator: coordinator)
         }
         menuBar?.update(unreadCount: overview.unread.total, isOnline: overview.isOnline || overview.accounts.isEmpty)
+        if overview.refreshSequence != refreshSequence {
+            refreshSequence = overview.refreshSequence
+            menuBar?.indicateSync()
+        }
         if overview.mentionSequence != mentionSequence {
             mentionSequence = overview.mentionSequence
             menuBar?.indicateMention()
@@ -110,8 +115,7 @@ final class AppContainer: NSObject, NSWindowDelegate {
             navigation: navigation,
             inboxPreferences: inboxPreferences,
             updates: { [coordinator] in await InboxData.updates(from: coordinator) },
-            refresh: { [weak self, coordinator] scope in
-                self?.menuBar?.indicateSync()
+            refresh: { [coordinator] scope in
                 Task { await coordinator.refresh(scope) }
             },
             openSettings: { [weak self] in self?.showSettings() },
