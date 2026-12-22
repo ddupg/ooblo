@@ -4,39 +4,12 @@ import OobloCore
 struct GitHubNotificationLink {
     private static let webOrigin = URL(string: "https://github.com")!
 
-    enum Kind: String {
-        case issue = "Issue"
-        case pullRequest = "PullRequest"
-        case discussion = "Discussion"
-        case commit = "Commit"
-        case workflowRun = "WorkflowRun"
-        case release = "Release"
-
-        var paths: (api: String, web: String?) {
-            switch self {
-            case .issue: ("issues", "issues")
-            case .pullRequest: ("pulls", "pull")
-            case .discussion: ("discussions", "discussions")
-            case .commit: ("commits", "commit")
-            case .workflowRun: ("actions/runs", "actions/runs")
-            case .release: ("releases", nil)
-            }
-        }
-
-        func accepts(_ identifier: String) -> Bool {
-            if self == .commit {
-                return identifier.wholeMatch(of: /[0-9a-fA-F]{40}|[0-9a-fA-F]{64}/) != nil
-            }
-            return GitHubNotification.isNumericID(identifier)
-        }
-    }
-
     private let endpoint: URL
-    private let kind: Kind
+    private let kind: GitHubSubjectKind
     private let repository: [String]
     private let identifier: String
 
-    init?(endpoint: URL, kind: Kind) {
+    init?(endpoint: URL, kind: GitHubSubjectKind) {
         let path = endpoint.pathComponents
         guard Self.isHTTPS(endpoint, host: "api.github.com"), path.count >= 6, path[1] == "repos",
             path.dropFirst(4).dropLast().joined(separator: "/") == kind.paths.api,
@@ -102,5 +75,30 @@ struct GitHubNotificationLink {
 
     private struct ReleaseResponse: Decodable {
         let htmlUrl: URL
+    }
+}
+
+extension GitHubSubjectKind {
+    func target(for url: String?) -> GitHubNotificationLink? {
+        guard let url, let endpoint = URL(string: url) else { return nil }
+        return GitHubNotificationLink(endpoint: endpoint, kind: self)
+    }
+
+    fileprivate var paths: (api: String, web: String?) {
+        switch self {
+        case .issue: ("issues", "issues")
+        case .pullRequest: ("pulls", "pull")
+        case .discussion: ("discussions", "discussions")
+        case .commit: ("commits", "commit")
+        case .workflowRun: ("actions/runs", "actions/runs")
+        case .release: ("releases", nil)
+        }
+    }
+
+    fileprivate func accepts(_ identifier: String) -> Bool {
+        if self == .commit {
+            return identifier.wholeMatch(of: /[0-9a-fA-F]{40}|[0-9a-fA-F]{64}/) != nil
+        }
+        return GitHubNotification.isNumericID(identifier)
     }
 }

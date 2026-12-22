@@ -26,12 +26,6 @@ struct GitHubNotification: Decodable {
         let title: String
         let type: String
         let url: String?
-
-        var target: GitHubNotificationLink? {
-            guard let url, let endpoint = URL(string: url), let kind = GitHubNotificationLink.Kind(rawValue: type)
-            else { return nil }
-            return GitHubNotificationLink(endpoint: endpoint, kind: kind)
-        }
     }
 
     static func isNumericID(_ value: String) -> Bool {
@@ -45,26 +39,40 @@ struct GitHubNotification: Decodable {
         case "review_requested": mappedReason = .reviewRequested
         default: mappedReason = .other(reason)
         }
-        let target = subject.target
+        let kind = GitHubSubjectKind(rawValue: subject.type)
+        let target = kind?.target(for: subject.url)
         let destination = repositoryURL.flatMap { target?.destination(in: $0) }
-        let symbol: String?
-        switch subject.type {
-        case "PullRequest": symbol = "arrow.triangle.branch"
-        case "Issue": symbol = "circle.circle"
-        case "Discussion": symbol = "bubble.left.and.bubble.right"
-        default: symbol = nil
-        }
         return InboxNotification(
             id: NotificationID(accountID: accountID, remoteID: id),
             title: subject.title,
             link: destination ?? .inbox(GitHubNotificationLink.inbox(for: repositoryURL)),
             reference: destination == nil ? nil : target?.reference,
-            symbolName: symbol,
+            icon: kind?.icon,
             updatedAt: updatedAt,
             reason: mappedReason,
             isUnread: unread,
             actions: [.markRead],
             groupIDs: [GitHubSession.repositoryGroupingID: String(repository.id)]
         )
+    }
+}
+
+enum GitHubSubjectKind: String {
+    case issue = "Issue"
+    case pullRequest = "PullRequest"
+    case discussion = "Discussion"
+    case commit = "Commit"
+    case workflowRun = "WorkflowRun"
+    case release = "Release"
+
+    var icon: NotificationIcon {
+        switch self {
+        case .issue: NotificationIcon(.asset("issue-opened", bundle: .module), label: "Issue")
+        case .pullRequest: NotificationIcon(.asset("git-pull-request", bundle: .module), label: "Pull request")
+        case .discussion: NotificationIcon(.asset("comment-discussion", bundle: .module), label: "Discussion")
+        case .commit: NotificationIcon(.asset("git-commit", bundle: .module), label: "Commit")
+        case .workflowRun: NotificationIcon(.asset("workflow", bundle: .module), label: "Workflow run")
+        case .release: NotificationIcon(.asset("tag", bundle: .module), label: "Release")
+        }
     }
 }

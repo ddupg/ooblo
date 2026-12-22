@@ -22,7 +22,7 @@
             return InboxNotification(
                 id: NotificationID(accountID: account, remoteID: remoteID),
                 title: title, link: .direct(url), reference: "#\(remoteID)",
-                symbolName: "arrow.triangle.branch",
+                icon: NotificationIcon(.system("doc.text"), label: "Document"),
                 updatedAt: updatedAt, reason: mapped, isUnread: unread && !locallyRead, actions: [.markRead],
                 groupIDs: ["repository": repository])
         }
