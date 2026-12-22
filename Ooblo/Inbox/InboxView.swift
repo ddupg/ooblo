@@ -11,6 +11,10 @@ struct InboxView: View {
     @State private var reading = InboxReadState()
     @State private var isConfirming = false
 
+    #if OOBLO_BENCHMARK
+        var snapshotRendered: (() -> Void)?
+    #endif
+
     @State private var alertUnavailable = false
     private let navigation: InboxNavigation?
     private let size: CGSize
@@ -104,6 +108,11 @@ struct InboxView: View {
         } message: {
             Text("\(reading.confirmation.count) notifications in this group and filter")
         }
+        #if OOBLO_BENCHMARK
+            .onChange(of: data.sync != nil) { _, ready in
+                if ready { snapshotRendered?() }
+            }
+        #endif
         .task {
             guard let updates else { return }
             for await value in await updates() {

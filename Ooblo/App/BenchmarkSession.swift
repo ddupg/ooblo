@@ -51,6 +51,10 @@
         }
 
         func sync(validator: String?) throws -> NotificationSyncResult {
+            try sync(validator: validator, includingRead: true)
+        }
+
+        func sync(validator: String?, includingRead: Bool) throws -> NotificationSyncResult {
             polls += 1
             let current = String(revision)
             let update: NotificationSyncResult.Update
@@ -59,8 +63,9 @@
             } else {
                 let snapshot = try NotificationSnapshot(
                     accountID: account.id,
-                    notifications: rows.map {
-                        $0.notification(for: account.id, locallyRead: read.contains($0.remoteID))
+                    notifications: rows.compactMap { row in
+                        let item = row.notification(for: account.id, locallyRead: read.contains(row.remoteID))
+                        return includingRead || item.isUnread ? item : nil
                     },
                     groupDescriptors: ["repository": groups])
                 update = .snapshot(snapshot)
