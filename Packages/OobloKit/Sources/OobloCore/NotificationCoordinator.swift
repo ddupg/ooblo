@@ -272,7 +272,7 @@ extension NotificationCoordinator {
     public func resolveLink(for id: NotificationID) async throws -> URL {
         guard let link = store.notification(id)?.link else { throw NotificationLinkError.unavailable }
         switch link {
-        case .direct(let url):
+        case .direct(let url), .inbox(let url):
             return url
         case .deferred(let endpoint):
             guard let connection = connections[id.accountID] else { throw NotificationLinkError.unavailable }

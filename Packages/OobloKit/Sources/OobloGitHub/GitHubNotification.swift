@@ -12,14 +12,9 @@ struct GitHubNotification: Decodable {
     struct Repository: Decodable {
         let id: Int64
         let fullName: String
-        let htmlUrl: URL
 
         var webURL: URL? {
-            guard htmlUrl.scheme == "https", htmlUrl.host == "github.com", htmlUrl.port == nil,
-                htmlUrl.user == nil, htmlUrl.password == nil, htmlUrl.query == nil, htmlUrl.fragment == nil,
-                htmlUrl.pathComponents.count == 3
-            else { return nil }
-            return htmlUrl
+            GitHubNotificationLink.repositoryWebURL(fullName: fullName)
         }
 
         var descriptor: GroupDescriptor {
@@ -30,28 +25,12 @@ struct GitHubNotification: Decodable {
     struct Subject: Decodable {
         let title: String
         let type: String
-        let url: URL?
+        let url: String?
 
-        func releaseEndpoint(in repository: Repository) -> URL? {
-            guard type == "Release", let url, let repositoryURL = repository.webURL,
-                let release = GitHubReleaseLink(endpoint: url), release.matchesRepository(repositoryURL)
+        var target: GitHubNotificationLink? {
+            guard let url, let endpoint = URL(string: url), let kind = GitHubNotificationLink.Kind(rawValue: type)
             else { return nil }
-            return url
-        }
-
-        func webURL(in repository: Repository) -> URL? {
-            guard let apiURL = url, let repositoryURL = repository.webURL,
-                apiURL.scheme == "https", apiURL.host == "api.github.com",
-                let number = apiURL.pathComponents.last, GitHubNotification.isNumericID(number)
-            else { return nil }
-            switch (type, apiURL.pathComponents.dropLast().last) {
-            case ("PullRequest", "pulls"):
-                return repositoryURL.appending(path: "pull").appending(path: number)
-            case ("Issue", "issues"):
-                return repositoryURL.appending(path: "issues").appending(path: number)
-            default:
-                return nil
-            }
+            return GitHubNotificationLink(endpoint: endpoint, kind: kind)
         }
     }
 
@@ -66,21 +45,21 @@ struct GitHubNotification: Decodable {
         case "review_requested": mappedReason = .reviewRequested
         default: mappedReason = .other(reason)
         }
-        let webURL = subject.webURL(in: repository)
-        let link =
-            webURL.map(NotificationLink.direct)
-            ?? subject.releaseEndpoint(in: repository).map(NotificationLink.deferred)
+        let repositoryURL = repository.webURL
+        let target = subject.target
+        let destination = repositoryURL.flatMap { target?.destination(in: $0) }
         let symbol: String?
         switch subject.type {
         case "PullRequest": symbol = "arrow.triangle.branch"
         case "Issue": symbol = "circle.circle"
+        case "Discussion": symbol = "bubble.left.and.bubble.right"
         default: symbol = nil
         }
         return InboxNotification(
             id: NotificationID(accountID: accountID, remoteID: id),
             title: subject.title,
-            link: link,
-            reference: webURL.map { "#" + $0.lastPathComponent },
+            link: destination ?? .inbox(GitHubNotificationLink.inbox(for: repositoryURL)),
+            reference: destination == nil ? nil : target?.reference,
             symbolName: symbol,
             updatedAt: updatedAt,
             reason: mappedReason,

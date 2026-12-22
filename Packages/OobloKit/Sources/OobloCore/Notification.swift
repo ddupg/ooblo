@@ -60,6 +60,7 @@ public enum NotificationAction: Hashable, Sendable {
 public enum NotificationLink: Equatable, Sendable {
     case direct(URL)
     case deferred(URL)
+    case inbox(URL)
 }
 
 public struct InboxNotification: Identifiable, Sendable {

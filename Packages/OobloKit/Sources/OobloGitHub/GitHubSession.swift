@@ -139,10 +139,12 @@ public actor GitHubSession: ProviderSession {
 
     public func resolveLink(_ endpoint: URL, for id: NotificationID) async throws -> URL {
         guard id.accountID == account.id else { throw ProviderSessionError.wrongAccount }
-        guard let release = GitHubReleaseLink(endpoint: endpoint) else { throw GitHubError.invalidResponse }
+        guard let release = GitHubNotificationLink(endpoint: endpoint, kind: .release) else {
+            throw GitHubError.invalidResponse
+        }
         try await verifyRestoredCredentials()
         let (data, _) = try await client.request(endpoint, accepting: [200])
-        return try release.webURL(from: data)
+        return try release.releaseWebURL(from: data)
     }
 
     public func perform(
