@@ -9,11 +9,13 @@ public enum GitHubError: Error, Equatable {
     case httpStatus(Int)
 }
 
-struct GitHubClient: Sendable {
+actor GitHubClient {
     static let origin = URL(string: "https://api.github.com")!
 
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
 
+    // Enforce limits between pages or writes if a concurrent request received a throttle.
+    private var resumeAt: Date?
     private let token: String
     private let transport: Transport
 
@@ -26,6 +28,7 @@ struct GitHubClient: Sendable {
         _ url: URL, method: String = "GET", validator: String? = nil, accepting: Set<Int>
     ) async throws -> (Data, HTTPURLResponse) {
         try Task.checkCancellation()
+        if let resumeAt, Date() < resumeAt { throw ProviderSessionError.rateLimited(retryAt: resumeAt) }
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -50,6 +53,8 @@ struct GitHubClient: Sendable {
                         ? response.value(forHTTPHeaderField: "X-RateLimit-Reset")
                             .flatMap(Int64.init).map { Date(timeIntervalSince1970: TimeInterval($0)) }
                         : nil)
+                let deadline = retryAt ?? Date().addingTimeInterval(60)
+                resumeAt = max(resumeAt ?? deadline, deadline)
                 throw ProviderSessionError.rateLimited(retryAt: retryAt)
             }
         }
