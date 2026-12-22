@@ -106,6 +106,20 @@ public struct NotificationStore: Sendable {
         return true
     }
 
+    public func supportsReadStatus(in scope: InboxScope) -> Bool {
+        storedAccounts(in: scope).contains { provider($0.account.id.providerID)?.supportsReadStatus == true }
+    }
+
+    public func filterReasons(in scope: InboxScope) -> Set<NotificationReason> {
+        var reasons = Set<NotificationReason>()
+        for account in storedAccounts(in: scope) {
+            if let definition = provider(account.account.id.providerID) {
+                reasons.formUnion(definition.filterReasons)
+            }
+        }
+        return reasons
+    }
+
     public func unreadSummary(in scope: InboxScope = .all) -> UnreadSummary {
         var summary = UnreadSummary()
         for account in storedAccounts(in: scope) {

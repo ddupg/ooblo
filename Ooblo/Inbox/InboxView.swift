@@ -89,10 +89,11 @@ struct InboxView: View {
                     resolveLink: resolveLink)
             }
             Divider()
-            if let receiveRead, !accounts.isEmpty {
+            if let receiveRead, presentation.canMarkRead || reading.isSubmitting || !reading.feedback.isEmpty {
                 InboxReadFooter(
                     state: reading, syncStatus: data.syncStatus(in: scope, locale: locale), selected: selected,
-                    retry: retry, names: accountNames, canSubmit: canSubmit, onSubmit: receiveRead)
+                    retry: retry, names: accountNames, canSelect: presentation.canMarkRead, canSubmit: canSubmit,
+                    onSubmit: receiveRead)
             } else {
                 footer
             }
@@ -101,7 +102,10 @@ struct InboxView: View {
         .onChange(of: navigation?.request, initial: true) { applyNavigation() }
         .frame(width: size.width, height: size.height)
         .background(Color(nsColor: .windowBackgroundColor))
-        .onChange(of: scope) { reading.cancelSelection() }
+        .onChange(of: scope) {
+            reading.cancelSelection()
+            reading.clearFeedback()
+        }
         .onChange(of: filter) { reading.cancelSelection() }
         .confirmationDialog("Mark notifications as read?", isPresented: $isConfirming, titleVisibility: .visible) {
             Button("Mark as read") { submitRead(reading.confirmation, visible: visible) }
@@ -161,6 +165,11 @@ struct InboxView: View {
         alertUnavailable = request.unavailable || account == nil
     }
 
+    private func normalizeQuery() {
+        if let reason = filter.reason, !store.filterReasons(in: scope).contains(reason) { filter = .all }
+        grouping = inboxPresentation.mode
+    }
+
     private func update(_ value: InboxData) {
         data = value
         applyNavigation()
@@ -172,7 +181,8 @@ struct InboxView: View {
         default:
             if store.accounts.count <= 1 { scope = .all }
         }
-        grouping = inboxPresentation.mode
+        normalizeQuery()
+        if !inboxPresentation.canMarkRead { reading.cancelSelection() }
         let activeAccounts = Set(store.accounts.map(\.id))
         collapsed = collapsed.filter { identity in
             switch identity {
@@ -273,15 +283,15 @@ extension InboxView {
     }
 
     private func scopeButton(_ title: String, target: InboxScope) -> some View {
-        let count = store.unreadSummary(in: target).total
+        let label = store.supportsReadStatus(in: target) ? "\(title)  \(store.unreadSummary(in: target).total)" : title
         return Button {
             scope = target
-            grouping = inboxPresentation.mode
+            normalizeQuery()
         } label: {
             if scope == target {
-                Label("\(title)  \(count)", systemImage: "checkmark")
+                Label(label, systemImage: "checkmark")
             } else {
-                Text("\(title)  \(count)")
+                Text(label)
             }
         }
     }
@@ -328,15 +338,20 @@ extension InboxView {
         }
     }
 
+    @ViewBuilder
     private func filters(summary: UnreadSummary) -> some View {
-        Picker("Notification filter", selection: $filter) {
-            ForEach(Filter.allCases) { filter in
-                Text("\(filter.rawValue)  \(filter.count(in: summary))").tag(filter)
+        let reasons = store.filterReasons(in: scope)
+        let showCounts = store.supportsReadStatus(in: scope)
+        if !reasons.isEmpty {
+            Picker("Notification filter", selection: $filter) {
+                ForEach(Filter.allCases.filter { $0.reason.map(reasons.contains) ?? true }) { filter in
+                    Text(showCounts ? "\(filter.rawValue)  \(filter.count(in: summary))" : filter.rawValue).tag(filter)
+                }
             }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .controlSize(.large)
         }
-        .labelsHidden()
-        .pickerStyle(.segmented)
-        .controlSize(.large)
     }
 
     private func emptyState(hasAccounts: Bool) -> some View {

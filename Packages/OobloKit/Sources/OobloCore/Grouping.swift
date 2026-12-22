@@ -64,6 +64,8 @@ public struct NotificationGroup: Identifiable, Sendable {
     public let id: Identity
     public let descriptor: GroupDescriptor?
     public let notificationIDs: [NotificationID]
+    public let hasReadStatus: Bool
+    public let canMarkRead: Bool
     public let unreadCount: Int
     public let latestUpdate: Date
 }
@@ -72,4 +74,5 @@ public struct InboxPresentation: Sendable {
     public let availableModes: [GroupingMode]
     public let mode: GroupingMode
     public let groups: [NotificationGroup]
+    public var canMarkRead: Bool { groups.contains(where: \.canMarkRead) }
 }

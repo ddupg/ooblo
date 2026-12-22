@@ -41,6 +41,8 @@ enum GroupingEngine {
                 id: id,
                 descriptor: store.descriptor(for: id),
                 notificationIDs: ordered.map(\.id),
+                hasReadStatus: store.provider(newest.id.accountID.providerID)?.supportsReadStatus == true,
+                canMarkRead: ordered.contains { $0.isUnread && $0.actions.contains(.markRead) },
                 unreadCount: ordered.count(where: \.isUnread),
                 latestUpdate: newest.updatedAt
             )

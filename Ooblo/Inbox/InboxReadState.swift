@@ -71,6 +71,7 @@ struct InboxReadFooter: View {
     let selected: Set<ReadTarget>
     let retry: Set<ReadTarget>
     let names: [AccountID: String]
+    let canSelect: Bool
     let canSubmit: Bool
     let onSubmit: (Set<ReadTarget>) -> Void
 
@@ -107,10 +108,12 @@ struct InboxReadFooter: View {
                 if !retry.isEmpty {
                     retryMenu
                 }
-                Button("Select", systemImage: "checklist") { state.isSelecting = true }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
-                    .disabled(!canSubmit)
+                if canSelect {
+                    Button("Select", systemImage: "checklist") { state.isSelecting = true }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.accentColor)
+                        .disabled(!canSubmit)
+                }
             }
         }
         .padding(.horizontal, 4)
