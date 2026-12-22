@@ -53,7 +53,7 @@ struct InboxView: View {
         let selected = eligibleReadIDs(reading.selected, in: visible)
         let retry = eligibleReadIDs(reading.failed, in: visible)
         let canSubmit = markRead != nil && data.sync?.isOnline != false && !reading.isSubmitting
-        let receiveRead: ((Set<NotificationID>) -> Void)? = markRead == nil ? nil : { submitRead($0, visible: visible) }
+        let receiveRead: ((Set<ReadTarget>) -> Void)? = markRead == nil ? nil : { submitRead($0, visible: visible) }
         return VStack(spacing: 10) {
             toolbar(accounts: accounts, presentation: presentation)
             if !accounts.isEmpty {
@@ -154,11 +154,11 @@ extension InboxView {
         Dictionary(uniqueKeysWithValues: store.accounts.map { ($0.id, $0.name) })
     }
 
-    private func eligibleReadIDs(_ ids: Set<NotificationID>, in visible: Set<NotificationID>) -> Set<NotificationID> {
-        ids.intersection(visible).filter { store.notification($0)?.canMarkRead == true }
+    private func eligibleReadIDs(_ ids: Set<ReadTarget>, in visible: Set<NotificationID>) -> Set<ReadTarget> {
+        ids.filter { visible.contains($0.id) && store.readTarget(for: $0.id) == $0 }
     }
 
-    private func submitRead(_ ids: Set<NotificationID>, visible: Set<NotificationID>) {
+    private func submitRead(_ ids: Set<ReadTarget>, visible: Set<NotificationID>) {
         guard let markRead else { return }
         reading.submit(eligibleReadIDs(ids, in: visible), names: accountNames, using: markRead)
     }
