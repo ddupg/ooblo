@@ -38,12 +38,13 @@ enum StubProvider {
     static let grouped = ProviderDefinition(
         id: ProviderID("grouped"),
         name: "Grouped",
+        supportsReadStatus: true,
         groupingDefinitions: [
             GroupingDefinition(id: "team", name: "Team"),
             GroupingDefinition(id: "project", name: "Project", isDefault: true),
         ]
     )
-    static let ungrouped = ProviderDefinition(id: ProviderID("ungrouped"), name: "Ungrouped")
+    static let ungrouped = ProviderDefinition(id: ProviderID("ungrouped"), name: "Ungrouped", supportsReadStatus: true)
 
     static func account(_ stableID: String, provider: ProviderDefinition = grouped) -> NotificationAccount {
         NotificationAccount(id: AccountID(providerID: provider.id, stableID: stableID), name: stableID)

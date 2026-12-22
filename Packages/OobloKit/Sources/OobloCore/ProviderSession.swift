@@ -3,13 +3,19 @@ import Foundation
 public struct ProviderDefinition: Identifiable, Sendable {
     public let id: ProviderID
     public let name: String
+    /// Providers without read status report `isUnread` as false.
+    public let supportsReadStatus: Bool
     public let groupingDefinitions: [GroupingDefinition]
 
-    public init(id: ProviderID, name: String, groupingDefinitions: [GroupingDefinition] = []) {
+    public init(
+        id: ProviderID, name: String, supportsReadStatus: Bool = false,
+        groupingDefinitions: [GroupingDefinition] = []
+    ) {
         precondition(Set(groupingDefinitions.map(\.id)).count == groupingDefinitions.count)
         precondition(groupingDefinitions.filter(\.isDefault).count <= 1)
         self.id = id
         self.name = name
+        self.supportsReadStatus = supportsReadStatus
         self.groupingDefinitions = groupingDefinitions
     }
 

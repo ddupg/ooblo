@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ProviderID: Hashable, Sendable {
+public struct ProviderID: Codable, Hashable, Sendable {
     public let rawValue: String
 
     public init(_ rawValue: String) {
@@ -8,7 +8,7 @@ public struct ProviderID: Hashable, Sendable {
     }
 }
 
-public struct AccountID: Hashable, Sendable {
+public struct AccountID: Codable, Hashable, Sendable {
     public let providerID: ProviderID
     public let stableID: String
 

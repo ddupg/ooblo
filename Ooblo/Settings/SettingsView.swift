@@ -4,6 +4,8 @@ import SwiftUI
 struct SettingsView: View {
     let settings: AccountSettings
     let notifications: SystemNotifications
+    let inboxPreferences: InboxPreferences
+    let providers: [ProviderDefinition]
 
     @State private var accounts: [AccountID: AccountSyncState] = [:]
     @State private var token = ""
@@ -52,6 +54,10 @@ struct SettingsView: View {
             }
             .disabled(settings.isWorking)
 
+            ForEach(providers.filter(\.supportsReadStatus)) { provider in
+                inboxSection(for: provider)
+            }
+
             Section("Notifications") {
                 Toggle("Show system notifications", isOn: $preferences.isEnabled)
                     .onChange(of: preferences.isEnabled) { _, enabled in updateNotifications(enabled) }
@@ -77,7 +83,11 @@ struct SettingsView: View {
             presenting: removal
         ) { account in
             Button("Disconnect \(account.name)", role: .destructive) {
-                Task { await settings.disconnect(account.id) }
+                Task {
+                    if await settings.disconnect(account.id) {
+                        inboxPreferences.readVisibility.showReadByAccount[account.id] = nil
+                    }
+                }
             }
         } message: { account in
             Text("Ooblo will remove the saved token and notifications for \(account.name).")
@@ -86,6 +96,32 @@ struct SettingsView: View {
 
     private var sortedAccounts: [NotificationAccount] {
         settings.accounts.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private func inboxSection(for provider: ProviderDefinition) -> some View {
+        Section("\(provider.name) inbox") {
+            Picker(
+                "Default",
+                selection: Binding(
+                    get: { inboxPreferences.readVisibility.showReadByProvider[provider.id] ?? false },
+                    set: { inboxPreferences.readVisibility.showReadByProvider[provider.id] = $0 })
+            ) {
+                Text("Unread only").tag(false)
+                Text("Read and unread").tag(true)
+            }
+            ForEach(sortedAccounts.filter { $0.id.providerID == provider.id }) { account in
+                Picker(
+                    account.name,
+                    selection: Binding(
+                        get: { inboxPreferences.readVisibility.showReadByAccount[account.id] },
+                        set: { inboxPreferences.readVisibility.showReadByAccount[account.id] = $0 })
+                ) {
+                    Text("Follow provider default").tag(nil as Bool?)
+                    Text("Unread only").tag(Optional(false))
+                    Text("Read and unread").tag(Optional(true))
+                }
+            }
+        }
     }
 
     private func openEditor(_ editor: CredentialEditor) {

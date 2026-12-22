@@ -111,6 +111,52 @@ private func expectGroupingModes(
     #expect(store.unreadSummary().total == 1)
     #expect(store.unreadSummary(in: .account(accountA.id)).mentions == 0)
     #expect(store.unreadSummary(in: .account(accountB.id)).reviewRequests == 1)
+    #expect(store.inbox(readVisibility: InboxReadVisibility()).groups.flatMap(\.notificationIDs) == [itemB.id])
+    #expect(Set(store.inbox().groups.flatMap(\.notificationIDs)) == [itemA.id, itemB.id])
+}
+
+@Test func usesAccountOverridesAndProviderDefaultsAcrossTheInbox() throws {
+    let code = StubProvider.grouped
+    let mail = StubProvider.ungrouped
+    let feed = ProviderDefinition(id: ProviderID("feed"), name: "Feed")
+    let work = StubProvider.account("shared", provider: code)
+    let personal = StubProvider.account("personal", provider: code)
+    let mailbox = StubProvider.account("shared", provider: mail)
+    let feedAccount = StubProvider.account("shared", provider: feed)
+    let workUnread = StubProvider.item("unread", account: work)
+    let workRead = StubProvider.item("read", account: work, unread: false)
+    let personalRead = StubProvider.item("read", account: personal, unread: false)
+    let mailRead = StubProvider.item("read", account: mailbox, unread: false)
+    let feedItem = StubProvider.item("read", account: feedAccount, unread: false)
+    var store = NotificationStore()
+    for (provider, account, items) in [
+        (code, work, [workUnread, workRead]), (code, personal, [personalRead]),
+        (mail, mailbox, [mailRead]), (feed, feedAccount, [feedItem]),
+    ] {
+        let registration = store.register(account, provider: provider)
+        let snapshot = try StubProvider.snapshot(account, items, provider: provider)
+        let applied = store.apply(NotificationSyncResult(update: .snapshot(snapshot)), to: registration)
+        #expect(applied)
+    }
+
+    var visibility = InboxReadVisibility()
+    let initial = store.inbox(readVisibility: visibility).groups.flatMap(\.notificationIDs)
+    #expect(Set(initial) == [workUnread.id, feedItem.id])
+
+    visibility.showReadByProvider[mail.id] = true
+    visibility.showReadByAccount[personal.id] = true
+    let mixed = store.inbox(grouping: .timeline, readVisibility: visibility).groups.flatMap(\.notificationIDs)
+    #expect(Set(mixed) == [workUnread.id, personalRead.id, mailRead.id, feedItem.id])
+    #expect(store.unreadSummary().total == 1)
+
+    visibility.showReadByProvider[code.id] = true
+    visibility.showReadByAccount[personal.id] = false
+    let codeView = store.inbox(in: .provider(code.id), reason: .mention, readVisibility: visibility)
+    #expect(Set(codeView.groups.flatMap(\.notificationIDs)) == [workUnread.id, workRead.id])
+    #expect(store.inbox(in: .account(personal.id), readVisibility: visibility).groups.isEmpty)
+    visibility.showReadByAccount[personal.id] = nil
+    let personalView = store.inbox(in: .account(personal.id), readVisibility: visibility)
+    #expect(personalView.groups.flatMap(\.notificationIDs) == [personalRead.id])
 }
 
 @Test func renamingAndMissingMembershipPreserveGroupIdentityAndActions() async throws {

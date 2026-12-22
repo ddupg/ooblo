@@ -12,6 +12,7 @@ struct InboxView: View {
     @State private var isConfirming = false
 
     private let size: CGSize
+    private let inboxPreferences: InboxPreferences?
     private let updates: (() async -> AsyncStream<InboxData>)?
     private let refresh: ((InboxScope) -> Void)?
     private let openSettings: (() -> Void)?
@@ -21,6 +22,7 @@ struct InboxView: View {
     init(
         size: CGSize,
         data: InboxData = InboxData(store: NotificationStore()),
+        inboxPreferences: InboxPreferences? = nil,
         updates: (() async -> AsyncStream<InboxData>)? = nil,
         refresh: ((InboxScope) -> Void)? = nil,
         openSettings: (() -> Void)? = nil,
@@ -29,6 +31,7 @@ struct InboxView: View {
     ) {
         self.size = size
         _data = State(initialValue: data)
+        self.inboxPreferences = inboxPreferences
         self.updates = updates
         self.refresh = refresh
         self.openSettings = openSettings
@@ -38,9 +41,14 @@ struct InboxView: View {
 
     private var store: NotificationStore { data.store }
 
+    private var inboxPresentation: InboxPresentation {
+        store.inbox(
+            in: scope, reason: filter.reason, grouping: grouping, readVisibility: inboxPreferences?.readVisibility)
+    }
+
     var body: some View {
         let accounts = sortedAccounts
-        let presentation = store.inbox(in: scope, reason: filter.reason, grouping: grouping)
+        let presentation = inboxPresentation
         let visible = Set(presentation.groups.flatMap(\.notificationIDs))
         let selected = eligibleReadIDs(reading.selected, in: visible)
         let retry = eligibleReadIDs(reading.failed, in: visible)
@@ -128,8 +136,7 @@ struct InboxView: View {
         default:
             if store.accounts.count <= 1 { scope = .all }
         }
-        let presentation = store.inbox(in: scope, reason: filter.reason, grouping: grouping)
-        grouping = presentation.mode
+        grouping = inboxPresentation.mode
         let activeAccounts = Set(store.accounts.map(\.id))
         collapsed = collapsed.filter { identity in
             switch identity {
@@ -232,7 +239,7 @@ extension InboxView {
         let count = store.unreadSummary(in: target).total
         return Button {
             scope = target
-            grouping = store.inbox(in: scope, reason: filter.reason, grouping: grouping).mode
+            grouping = inboxPresentation.mode
         } label: {
             if scope == target {
                 Label("\(title)  \(count)", systemImage: "checkmark")

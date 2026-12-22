@@ -125,6 +125,25 @@ enum AccountSettingsTests {
         try check(SystemNotifications(preferences: defaults).isEnabled, "alert preference persists")
         preference.isEnabled = false
         try check(!SystemNotifications(preferences: defaults).isEnabled, "turn alerts off")
+
+        let github = GitHubSession.definition.id
+        let work = AccountID(providerID: github, stableID: "shared")
+        let personal = AccountID(providerID: github, stableID: "personal")
+        let other = AccountID(providerID: ProviderID("mail"), stableID: "shared")
+        let inbox = InboxPreferences(preferences: defaults)
+        try check(!inbox.readVisibility.showsRead(for: work), "inbox defaults to unread only")
+        inbox.readVisibility.showReadByProvider[github] = true
+        try check(!inbox.readVisibility.showsRead(for: other), "provider defaults are isolated")
+        inbox.readVisibility.showReadByProvider[other.providerID] = true
+        inbox.readVisibility.showReadByAccount[work] = false
+
+        let restored = InboxPreferences(preferences: defaults)
+        try check(restored.readVisibility.showsRead(for: personal), "provider default persists")
+        try check(!restored.readVisibility.showsRead(for: work), "explicit unread-only override persists")
+        try check(restored.readVisibility.showsRead(for: other), "same account ID in another provider is isolated")
+        restored.readVisibility.showReadByAccount[work] = nil
+        let inherited = InboxPreferences(preferences: defaults)
+        try check(inherited.readVisibility.showsRead(for: work), "clearing the override restores inheritance")
     }
 
     @MainActor

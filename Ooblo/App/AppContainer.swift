@@ -7,6 +7,7 @@ import SwiftUI
 final class AppContainer: NSObject, NSWindowDelegate {
     private let coordinator: NotificationCoordinator
     private let settings: AccountSettings
+    private let inboxPreferences = InboxPreferences()
     private let notifications: SystemNotifications
     private var menuBar: MenuBarController?
     private var events: SystemSyncEvents?
@@ -74,6 +75,7 @@ final class AppContainer: NSObject, NSWindowDelegate {
     private func makeInbox(size: NSSize) -> InboxView {
         InboxView(
             size: size,
+            inboxPreferences: inboxPreferences,
             updates: { [coordinator] in await InboxData.updates(from: coordinator) },
             refresh: { [weak self, coordinator] scope in
                 self?.menuBar?.indicateSync()
@@ -88,7 +90,9 @@ final class AppContainer: NSObject, NSWindowDelegate {
         menuBar?.closePopover()
         if settingsWindow == nil {
             let controller = NSHostingController(
-                rootView: SettingsView(settings: settings, notifications: notifications))
+                rootView: SettingsView(
+                    settings: settings, notifications: notifications,
+                    inboxPreferences: inboxPreferences, providers: [GitHubSession.definition]))
             let window = NSWindow(contentViewController: controller)
             window.title = "Ooblo Settings"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]

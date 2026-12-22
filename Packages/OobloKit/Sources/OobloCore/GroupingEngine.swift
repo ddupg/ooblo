@@ -3,7 +3,8 @@ enum GroupingEngine {
         _ store: NotificationStore,
         in scope: InboxScope,
         reason: NotificationReason?,
-        requestedMode: GroupingMode
+        requestedMode: GroupingMode,
+        readVisibility: InboxReadVisibility?
     ) -> InboxPresentation {
         let accounts = store.storedAccounts(in: scope)
         let providerIDs = Set(accounts.map { $0.account.id.providerID })
@@ -22,8 +23,12 @@ enum GroupingEngine {
         var buckets: [NotificationGroup.ID: [InboxNotification]] = [:]
         for account in accounts {
             guard let snapshot = account.snapshot else { continue }
-            let defaultDimension = store.provider(account.account.id.providerID)?.defaultGroupingID
-            for item in snapshot.notifications.values where reason == nil || item.reason == reason {
+            let provider = store.provider(account.account.id.providerID)
+            let defaultDimension = provider?.defaultGroupingID
+            let prefersRead = readVisibility?.showsRead(for: account.account.id) ?? true
+            let showRead = provider?.supportsReadStatus != true || prefersRead
+            for item in snapshot.notifications.values where showRead || item.isUnread {
+                guard reason == nil || item.reason == reason else { continue }
                 let id = groupID(for: item, in: snapshot, mode: mode, scope: scope, defaultDimension: defaultDimension)
                 buckets[id, default: []].append(item)
             }

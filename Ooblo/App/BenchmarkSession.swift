@@ -32,6 +32,7 @@
         private static let definition = ProviderDefinition(
             id: ProviderID("fixture"),
             name: "Fixture",
+            supportsReadStatus: true,
             groupingDefinitions: [GroupingDefinition(id: "repository", name: "Repository", isDefault: true)])
 
         nonisolated let account: NotificationAccount
