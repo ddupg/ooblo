@@ -119,3 +119,15 @@ Use `--scenario 100 --cycles 200 --seconds 15` to examine a longer series of
 open and close cycles with short idle windows. The 125-second command
 above captures at least two normal fixture polling periods in each idle window
 for each configured account.
+
+## GitHub sync diagnostics
+
+For real pagination costs, run a Debug build and filter the local Console
+by subsystem `io.github.ddupg.Ooblo` and category `GitHubSync` with debug
+messages visible. Each poll reports a random session ID, read scope,
+whether a write was attempted since the last completed poll, completion,
+the first accepted HTTP status (zero if none), accepted response count,
+decoded body bytes and elapsed time. Counts include a 304 response. They
+exclude authentication requests, failed responses and HTTP overhead.
+No tokens, account IDs, URLs or notification content are logged. Release
+builds omit these diagnostics.

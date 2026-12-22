@@ -31,6 +31,16 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
     }
 }
 
+#if DEBUG
+    private func expectPoll(_ session: GitHubSession, status: Int, pages: Int, bytes: Int) async {
+        let metrics = await session.pollMetrics
+        #expect(metrics.status == status)
+        #expect(metrics.pages == pages)
+        #expect(metrics.bytes == bytes)
+        #expect(!metrics.followsWrite)
+    }
+#endif
+
 @Test func appliesAllPagesAndRetainsSnapshotOn304() async throws {
     let pull = item(id: "11", name: "renamed", reason: "team_mention", updated: 55, isPull: true)
     let issue = item(id: "12", name: "old", reason: "review_requested", updated: 51, isPull: false, unread: false)
@@ -47,6 +57,9 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
     var store = NotificationStore()
     let registration = store.register(session.account, provider: session.provider)
     let snapshot = try await session.sync(validator: "previous")
+    #if DEBUG
+        await expectPoll(session, status: 200, pages: 2, bytes: "[\(pull)][\(issue),\(pull)]".utf8.count)
+    #endif
     let applied = store.apply(snapshot, to: registration)
     #expect(applied)
     #expect(snapshot.validator == lastModified)
@@ -65,6 +78,9 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
     #expect(store.unreadSummary().total == 1)
 
     let unchanged = try await session.sync(validator: snapshot.validator)
+    #if DEBUG
+        await expectPoll(session, status: 304, pages: 1, bytes: 0)
+    #endif
     let reused = store.apply(unchanged, to: registration)
     #expect(reused)
     #expect(store.unreadSummary().total == 1)
