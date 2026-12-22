@@ -9,7 +9,7 @@ public actor GitHubSession: ProviderSession {
     public static let definition = ProviderDefinition(
         id: ProviderID("github"),
         name: "GitHub",
-        supportsReadStatus: true,
+        supportsReadStatus: true, filterReasons: [.mention, .reviewRequested],
         groupingDefinitions: [
             GroupingDefinition(id: repositoryGroupingID, name: "Repository", icon: "repo", isDefault: true)
         ]
