@@ -8,7 +8,7 @@ final class AccountSettings {
     typealias Restore = (NotificationAccount, String) throws -> any ProviderSession
 
     private let coordinator: NotificationCoordinator
-    private let credentials: any GitHubCredentials
+    private let credentials: any CredentialStore
     private let authenticate: Authenticate
     private let restoreSession: Restore
 
@@ -18,7 +18,7 @@ final class AccountSettings {
 
     init(
         coordinator: NotificationCoordinator,
-        credentials: any GitHubCredentials,
+        credentials: any CredentialStore,
         authenticate: @escaping Authenticate = { try await GitHubSession.authenticate(token: $0) },
         restore: @escaping Restore = { try GitHubSession.restore($0, token: $1) }
     ) {
@@ -33,10 +33,11 @@ final class AccountSettings {
         isWorking = true
         defer { isWorking = false }
         do {
-            accounts = try credentials.accounts()
+            accounts = try await credentials.accounts()
             for account in accounts {
+                guard !Task.isCancelled else { return }
                 do {
-                    let token = try credentials.token(for: account.id)
+                    let token = try await credentials.token(for: account.id)
                     await coordinator.register(try restoreSession(account, token))
                 } catch {
                     problem = "Some saved credentials could not be loaded. Reconnect the affected account."
@@ -60,7 +61,7 @@ final class AccountSettings {
                 problem = "This token belongs to a different GitHub account."
                 return false
             }
-            try credentials.save(token, for: session.account)
+            try await credentials.save(token, for: session.account)
             accounts.removeAll { $0.id == session.account.id }
             accounts.append(session.account)
             await coordinator.register(session)
@@ -78,7 +79,7 @@ final class AccountSettings {
         problem = nil
         defer { isWorking = false }
         do {
-            try credentials.remove(account)
+            try await credentials.remove(account)
             await coordinator.removeAccount(account)
             accounts.removeAll { $0.id == account }
             return true
