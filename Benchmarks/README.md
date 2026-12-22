@@ -138,3 +138,36 @@ decoded body bytes and elapsed time. Counts include a 304 response. They
 exclude authentication requests, failed responses and HTTP overhead.
 No tokens, account IDs, URLs or notification content are logged. Release
 builds omit these diagnostics.
+
+## Webhook delivery
+
+Run `/usr/bin/python3 -B Benchmarks/webhooks.py` for a foreground panel
+comparison. Add `--background` to measure bulk mark-read instead of opening
+the panel. The scripts write `webhooks.json` or `webhooks-background.json`
+under `.build/Benchmarks`. Use a logged-in, unlocked desktop for panel timing.
+
+Each case starts a fresh Release process with 100 synthetic notifications
+across two accounts. After three seconds of warmup the external sampler
+takes an idle reading for ten seconds and a second ten-second sample
+including the inbox action. The burst and retry cases inject activity from
+the work account directly into the queue at the start of the second sample.
+The receiver is a loopback HTTP server in the sampler process. This tests
+local matching, encoding, URLSession and retry scheduling without Keychain
+lookups or upstream traffic.
+
+One background run produced the following results. Memory is mean physical
+footprint, CPU is percent of one core and wakeups are interrupt counts.
+Package idle wakeups and extra provider polls were zero in all action
+windows. Each action marked 75 notifications read.
+
+| Action window | MiB | CPU | Wakeups | Mark time | POSTs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| No rule | 19.61 | 0.307% | 22 | 27.56 ms | 0 |
+| Enabled, no events | 19.68 | 0.235% | 21 | 12.80 ms | 0 |
+| 32 events, HTTP 202 | 21.25 | 1.065% | 12 | 21.35 ms | 32 |
+| One event, HTTP 503 | 20.14 | 0.514% | 26 | 19.48 ms | 3 |
+
+During the separate idle sample, the no-rule and enabled cases measured
+19.34 and 19.54 MiB, 0.032% and 0.037% CPU, and 7 and 9 interrupt wakeups.
+These are short single observations. They cannot establish a speedup or
+long-term energy impact. Foreground panel latency was not measured in this run.

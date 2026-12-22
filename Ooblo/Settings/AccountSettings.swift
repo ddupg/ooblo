@@ -9,6 +9,7 @@ struct TokenProvider: Identifiable {
     let help: (label: String, url: URL)?
     let authenticate: @MainActor (String) async throws -> any ProviderSession
     let restore: @MainActor (NotificationAccount, String) throws -> any ProviderSession
+    var sample: (@Sendable () -> NotificationActivity)?
     let connectionProblem: (any Error) -> String
 
     var id: ProviderID { definition.id }

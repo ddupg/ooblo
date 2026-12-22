@@ -50,6 +50,17 @@ account. Ooblo cannot confirm that the page loaded. A fallback link labeled
 
 [Preference file and migration](docs/configuration.md)
 
+## Forward activity
+
+Open **Settings → Integrations** to send new notifications and thread
+updates to a webhook. Choose an account and filters before saving.
+The first sync establishes a baseline. Delivery is best effort while
+Ooblo is running, independent of macOS notification permission.
+
+<img src="docs/integrations/list.png" alt="Integration settings with an example GitHub rule" width="620">
+
+[Webhook format and retries](docs/integrations/webhooks.md) · [Set up Orca](docs/integrations/orca.md)
+
 ## Development
 
 Open `Ooblo.xcodeproj` or run `./scripts/check.sh` to lint, test and build.
