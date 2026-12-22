@@ -141,8 +141,11 @@
             }
             guard await coordinator.observationCount == 2 else { throw BenchmarkFailure.missingObserver }
             panel.view.layoutSubtreeIfNeeded()
-            panel.view.window?.displayIfNeeded()
-            if let window = panel.view.window, let screen = window.screen, !screen.frame.contains(window.frame) {
+            guard let window = panel.view.window, NSApp.isActive, window.isKeyWindow else {
+                throw BenchmarkFailure.inactivePopover
+            }
+            window.displayIfNeeded()
+            if let screen = window.screen, !screen.frame.contains(window.frame) {
                 throw BenchmarkFailure.clippedPopover
             }
         }
@@ -163,7 +166,8 @@
         }
 
         private enum BenchmarkFailure: Error {
-            case open, missingSnapshot, clippedPopover, missingObserver, retainedPanelOrObserver, write, command
+            case open, missingSnapshot, inactivePopover, clippedPopover, missingObserver, retainedPanelOrObserver,
+                write, command
         }
     }
 

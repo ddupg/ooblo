@@ -100,6 +100,7 @@ struct InboxView: View {
         .padding(12)
         .onChange(of: navigation?.request, initial: true) { applyNavigation() }
         .frame(width: size.width, height: size.height)
+        .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: scope) { reading.cancelSelection() }
         .onChange(of: filter) { reading.cancelSelection() }
         .confirmationDialog("Mark notifications as read?", isPresented: $isConfirming, titleVisibility: .visible) {
