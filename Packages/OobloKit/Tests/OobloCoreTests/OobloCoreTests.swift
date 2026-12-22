@@ -1,6 +1,28 @@
 import OobloCore
 import Testing
 
+@Test func bulkReadsAdvanceAccountsIndependentlyAndKeepExactTargets() throws {
+    var store = NotificationStore()
+    var targets = Set<ReadTarget>()
+    for name in ["A", "B"] {
+        let account = StubProvider.account(name)
+        let registration = store.register(account, provider: StubProvider.grouped)
+        let items = (0..<(name == "A" ? 3 : 1)).map { StubProvider.item(String($0), account: account) }
+        let snapshot = try StubProvider.snapshot(account, items)
+        store.apply(NotificationSyncResult(update: .snapshot(snapshot)), to: registration)
+        targets.formUnion(items.compactMap { store.readTarget(for: $0.id) })
+    }
+    var batch = ReadBatch(targets)
+    let first = batch.nextRound()
+    #expect(Set(first.map(\.id.accountID)).count == 2)
+    #expect(batch.remaining == 2)
+    let second = batch.nextRound()
+    let third = batch.nextRound()
+    #expect(second.count == 1 && third.count == 1)
+    #expect(first.union(second).union(third) == targets)
+    #expect(batch.nextRound().isEmpty)
+}
+
 @Test func groupingUsesOnlyTheLocalSnapshot() async throws {
     let accountA = StubProvider.account("a")
     let accountB = StubProvider.account("b")

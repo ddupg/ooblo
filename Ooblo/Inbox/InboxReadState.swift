@@ -8,7 +8,14 @@ final class InboxReadState {
     var isSelecting = false
     var selected: Set<ReadTarget> = []
     var confirmation: Set<ReadTarget> = []
-    private(set) var isSubmitting = false
+    private var submission: Task<Void, Never>?
+    var isSubmitting: Bool { submission != nil }
+    private(set) var progress = ""
+
+    func stop() {
+        submission?.cancel()
+    }
+
     private(set) var failed: Set<ReadTarget> = []
     private(set) var feedback = ""
 
@@ -27,11 +34,18 @@ final class InboxReadState {
 
     func submit(_ ids: Set<ReadTarget>, names: [AccountID: String], using submit: @escaping Submit) {
         guard !ids.isEmpty, !isSubmitting else { return }
-        isSubmitting = true
         confirmation.removeAll()
-        selected.subtract(ids)
-        Task { [weak self] in
-            let results = await submit(ids)
+        cancelSelection()
+        progress = "Marking as read…"
+        submission = Task { [weak self] in
+            var batch = ReadBatch(ids)
+            var results: NotificationActionResults = [:]
+            while batch.remaining > 0 && !Task.isCancelled {
+                let round = batch.nextRound()
+                let outcomes = await submit(round)
+                results.merge(outcomes) { _, latest in latest }
+                self?.progress = "Processed \(ids.count - batch.remaining) of \(ids.count)"
+            }
             self?.finish(ids, results: results, names: names)
         }
     }
@@ -39,12 +53,13 @@ final class InboxReadState {
     private func finish(
         _ ids: Set<ReadTarget>, results: NotificationActionResults, names: [AccountID: String]
     ) {
-        isSubmitting = false
+        submission = nil
         failed.subtract(ids)
         var accepted: [AccountID: Int] = [:]
         var rejected: [AccountID: Int] = [:]
         for target in ids {
-            if case .success? = results[target.id] {
+            guard let result = results[target.id] else { continue }
+            if case .success = result {
                 accepted[target.id.accountID, default: 0] += 1
             } else {
                 rejected[target.id.accountID, default: 0] += 1
@@ -52,7 +67,7 @@ final class InboxReadState {
             }
         }
         isSelecting = false
-        feedback = Set(ids.map(\.id.accountID)).map { id in
+        feedback = Set(results.keys.map(\.accountID)).map { id in
             let name = names[id] ?? id.stableID
             let success = accepted[id, default: 0]
             let failures = rejected[id, default: 0]
@@ -62,6 +77,9 @@ final class InboxReadState {
             default: return "\(name) · \(success) read, \(failures) failed"
             }
         }.sorted().joined(separator: "  •  ")
+        if results.count < ids.count {
+            feedback = "Stopped after \(results.count) of \(ids.count) · \(feedback)"
+        }
     }
 }
 
@@ -77,7 +95,11 @@ struct InboxReadFooter: View {
 
     var body: some View {
         HStack {
-            if state.isSelecting {
+            if state.isSubmitting {
+                Text(state.progress).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Stop", action: state.stop).buttonStyle(.plain)
+            } else if state.isSelecting {
                 Text(selectedDescription).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 Spacer()
                 Button("Cancel") { state.cancelSelection() }
@@ -99,7 +121,7 @@ struct InboxReadFooter: View {
                 .disabled(selected.isEmpty || !canSubmit)
             } else {
                 let status = state.feedback.isEmpty ? syncStatus : state.feedback
-                Text(state.isSubmitting ? "Marking as read…" : status)
+                Text(status)
                     .foregroundStyle(.secondary)
                     .font(.caption)
                     .lineLimit(2)

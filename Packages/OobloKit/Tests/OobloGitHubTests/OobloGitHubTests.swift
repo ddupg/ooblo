@@ -245,7 +245,9 @@ func throttlingIsSharedAcrossLinkLookupsAndWrites(lookupFirst: Bool) async throw
     let missing = NotificationID(accountID: first.account.id, remoteID: "12")
     let foreign = NotificationID(accountID: second.account.id, remoteID: "11")
     let invalid = NotificationID(accountID: first.account.id, remoteID: "../")
+    let start = ContinuousClock.now
     let results = await first.perform(.markRead, on: [id, missing, foreign, invalid])
+    #expect(start.duration(to: .now) >= .seconds(1))
     try #require(results[id]).get()
     #expect(throws: GitHubError.httpStatus(404)) { try #require(results[missing]).get() }
     #expect(throws: ProviderSessionError.wrongAccount) { try #require(results[foreign]).get() }

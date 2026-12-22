@@ -19,6 +19,7 @@ public actor GitHubSession: ProviderSession {
     public nonisolated var provider: ProviderDefinition { Self.definition }
     private let client: GitHubClient
     private var isVerified: Bool
+    private var nextWrite: ContinuousClock.Instant?
     #if DEBUG
         private(set) var pollMetrics = GitHubPollMetrics()
     #endif
@@ -206,6 +207,12 @@ public actor GitHubSession: ProviderSession {
             let url = GitHubClient.origin.appending(path: "notifications/threads").appending(path: id.remoteID)
             do {
                 try await verifyRestoredCredentials()
+                // Space mutating requests even across separate submissions from the panel.
+                if let nextWrite {
+                    try await ContinuousClock().sleep(until: nextWrite)
+                }
+                try Task.checkCancellation()
+                defer { nextWrite = .now + .seconds(1) }
                 #if DEBUG
                     pollMetrics.recordWrite()
                 #endif
