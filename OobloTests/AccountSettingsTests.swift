@@ -8,6 +8,11 @@ private enum SettingsTestError: Error {
 }
 
 @MainActor
+private final class SettingsMenuTarget: NSObject {
+    @objc func showSettings(_ sender: Any?) {}
+}
+
+@MainActor
 private final class MemoryCredentials: GitHubCredentials {
     private var entries: [AccountID: (NotificationAccount, String)] = [:]
 
@@ -77,7 +82,7 @@ enum AccountSettingsTests {
 
         try await checkRestore(credentials, work: work, personal: personal)
         try checkPreferences()
-        try checkStandardEditingShortcuts()
+        try checkApplicationShortcuts()
         print(
             keychain ? "Account settings and isolated macOS Keychain passed" : "Account settings and preferences passed"
         )
@@ -123,18 +128,40 @@ enum AccountSettingsTests {
     }
 
     @MainActor
-    private static func checkStandardEditingShortcuts() throws {
-        let edit = ApplicationMenu.make().items.first { $0.submenu?.title == "Edit" }?.submenu
+    private static func checkApplicationShortcuts() throws {
+        let target = SettingsMenuTarget()
+        let showSettings = #selector(SettingsMenuTarget.showSettings(_:))
+        let menu = ApplicationMenu.make(settingsTarget: target, settingsAction: showSettings)
+        let application = menu.items.first { $0.submenu?.title == "Ooblo" }?.submenu
+        let settings = application?.items.first { $0.keyEquivalent == "," }
+        try check(
+            settings?.action == showSettings && settings?.target === target
+                && settings?.keyEquivalentModifierMask == .command,
+            "Command-comma should open settings")
+
+        let file = menu.items.first { $0.submenu?.title == "File" }?.submenu
+        let close = file?.items.first { $0.keyEquivalent == "w" }
+        try check(
+            close?.action == #selector(NSWindow.performClose(_:)) && close?.target == nil
+                && close?.keyEquivalentModifierMask == .command,
+            "Command-w should close the focused window")
+
+        let edit = menu.items.first { $0.submenu?.title == "Edit" }?.submenu
         let actions: [(String, Selector)] = [
+            ("z", NSSelectorFromString("undo:")),
             ("x", #selector(NSText.cut(_:))), ("c", #selector(NSText.copy(_:))),
             ("v", #selector(NSText.paste(_:))), ("a", #selector(NSResponder.selectAll(_:))),
         ]
         for (key, selector) in actions {
-            let command = edit?.items.first { $0.keyEquivalent == key }
+            let command = edit?.items.first { $0.keyEquivalent == key && $0.keyEquivalentModifierMask == .command }
             try check(
-                command?.action == selector && command?.target == nil && command?.keyEquivalentModifierMask == .command,
-                "Command-\(key) should send \(selector) to the first responder")
+                command?.action == selector && command?.target == nil,
+                "The Edit menu should send \(selector) to the first responder")
         }
+        let redo = edit?.items.first { $0.keyEquivalent == "z" && $0.keyEquivalentModifierMask == [.command, .shift] }
+        try check(
+            redo?.action == NSSelectorFromString("redo:") && redo?.target == nil,
+            "Shift-Command-z should send redo: to the first responder")
     }
 
     private static func check(_ expression: Bool, _ context: String) throws {

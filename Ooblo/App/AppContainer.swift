@@ -82,7 +82,7 @@ final class AppContainer: NSObject, NSWindowDelegate {
             markRead: { [coordinator] ids in await coordinator.markRead(ids) })
     }
 
-    private func showSettings() {
+    func showSettings() {
         menuBar?.closePopover()
         if settingsWindow == nil {
             let controller = NSHostingController(
