@@ -230,7 +230,9 @@ public actor NotificationCoordinator {
             connection.state = .current(clock.wallTime())
             if case .snapshot(let snapshot) = update.update {
                 var watermark = connection.watermark ?? ActivityWatermark()
-                activity = watermark.advance(with: snapshot, previous: previous)
+                activity = watermark.advance(
+                    with: snapshot, previous: previous,
+                    supportsReadStatus: connection.session.provider.supportsReadStatus)
                 connection.watermark = watermark
             }
         case .failure(let error) where connection.recordFailure(error, clock: clock):
@@ -251,7 +253,7 @@ public actor NotificationCoordinator {
             connection.nextPoll = max(connection.nextPoll, resume)
         }
         connections[registration.accountID] = connection
-        if activity.contains(where: { $0.reason == .mention }) {
+        if activity.contains(where: { $0.isUnread && $0.reason == .mention }) {
             mentionSequence &+= 1
         }
         publish()
