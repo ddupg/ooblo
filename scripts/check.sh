@@ -7,7 +7,7 @@ swift test --package-path Packages/OobloKit
 kit_build="$(swift build --package-path Packages/OobloKit --show-bin-path)"
 xcrun swiftc -swift-version 6 -I "$kit_build/Modules" -o .build/account-settings-tests \
     Ooblo/Platform/KeychainCredentials.swift Ooblo/Platform/SystemNotifications.swift \
-    Ooblo/Settings/AccountSettings.swift OobloTests/AccountSettingsTests.swift \
+    Ooblo/App/ApplicationMenu.swift Ooblo/Settings/AccountSettings.swift OobloTests/AccountSettingsTests.swift \
     "$kit_build"/OobloCore.build/*.swift.o "$kit_build"/OobloGitHub.build/*.swift.o
 .build/account-settings-tests
 xcrun swiftc -swift-version 6 -o .build/menu-bar-animation-tests \

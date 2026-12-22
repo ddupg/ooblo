@@ -22,6 +22,8 @@ enum OobloApp {
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
+        app.mainMenu = ApplicationMenu.make(
+            settingsTarget: delegate, settingsAction: #selector(AppDelegate.showSettings(_:)))
         withExtendedLifetime(delegate) { app.run() }
     }
 }
@@ -50,6 +52,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         let runtime = AppContainer()
         self.runtime = runtime
         runtime.start()
+    }
+
+    @objc func showSettings(_ sender: Any?) {
+        runtime?.showSettings()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
