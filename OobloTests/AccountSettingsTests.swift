@@ -12,8 +12,7 @@ private final class SettingsMenuTarget: NSObject {
     @objc func showSettings(_ sender: Any?) {}
 }
 
-@MainActor
-private final class MemoryCredentials: GitHubCredentials {
+private actor MemoryCredentials: CredentialStore {
     private var entries: [AccountID: (NotificationAccount, String)] = [:]
 
     func accounts() -> [NotificationAccount] { entries.values.map(\.0) }
@@ -47,7 +46,7 @@ private struct FixtureSession: ProviderSession {
 enum AccountSettingsTests {
     @MainActor static func main() async throws {
         let keychain = CommandLine.arguments.contains("--keychain")
-        let credentials: any GitHubCredentials =
+        let credentials: any CredentialStore =
             keychain
             ? KeychainCredentials(
                 service: "io.github.ddupg.Ooblo.test.\(UUID().uuidString)",
@@ -57,10 +56,24 @@ enum AccountSettingsTests {
             id: AccountID(providerID: GitHubSession.definition.id, stableID: "101"), name: "Work")
         let personal = NotificationAccount(
             id: AccountID(providerID: GitHubSession.definition.id, stableID: "102"), name: "Personal")
-        defer {
-            try? credentials.remove(work.id)
-            try? credentials.remove(personal.id)
+        do {
+            try await checkAccounts(credentials, work: work, personal: personal)
+        } catch {
+            try? await credentials.remove(work.id)
+            try? await credentials.remove(personal.id)
+            throw error
         }
+        try checkPreferences()
+        try checkApplicationShortcuts()
+        print(
+            keychain ? "Account settings and isolated macOS Keychain passed" : "Account settings and preferences passed"
+        )
+    }
+
+    @MainActor
+    private static func checkAccounts(
+        _ credentials: any CredentialStore, work: NotificationAccount, personal: NotificationAccount
+    ) async throws {
         let authenticate: AccountSettings.Authenticate = { token in
             switch token {
             case "work-token", "updated-work-token": FixtureSession(account: work)
@@ -77,20 +90,15 @@ enum AccountSettingsTests {
         try check(await settings.connect("updated-work-token", replacing: work.id), "update work")
         try check(!(await settings.connect("personal-token", replacing: work.id)), "reject mismatched replacement")
         try check(settings.accounts.count == 2, "do not duplicate an account")
-        try check(try credentials.token(for: work.id) == "updated-work-token", "upsert an exact account")
-        try check(try credentials.token(for: personal.id) == "personal-token", "keep the other token")
+        try check(try await credentials.token(for: work.id) == "updated-work-token", "upsert an exact account")
+        try check(try await credentials.token(for: personal.id) == "personal-token", "keep the other token")
 
         try await checkRestore(credentials, work: work, personal: personal)
-        try checkPreferences()
-        try checkApplicationShortcuts()
-        print(
-            keychain ? "Account settings and isolated macOS Keychain passed" : "Account settings and preferences passed"
-        )
     }
 
     @MainActor
     private static func checkRestore(
-        _ credentials: any GitHubCredentials, work: NotificationAccount, personal: NotificationAccount
+        _ credentials: any CredentialStore, work: NotificationAccount, personal: NotificationAccount
     ) async throws {
         let restarted = NotificationCoordinator(initiallyOnline: false)
         let restored = AccountSettings(
@@ -108,10 +116,10 @@ enum AccountSettingsTests {
         }
         await restored.disconnect(work.id)
         try check(await restarted.overview().unread.total == 1, "disconnect clears only its unread notifications")
-        try check(try credentials.accounts().map(\.id) == [personal.id], "disconnect deletes only its token")
+        try check(try await credentials.accounts().map(\.id) == [personal.id], "disconnect deletes only its token")
         await restored.disconnect(personal.id)
         try check(await restarted.snapshot().accounts.isEmpty, "last account clears the inbox")
-        try check(try credentials.accounts().isEmpty, "no credentials remain")
+        try check(try await credentials.accounts().isEmpty, "no credentials remain")
     }
 
     @MainActor

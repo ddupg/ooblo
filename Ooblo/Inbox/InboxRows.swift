@@ -3,7 +3,7 @@ import SwiftUI
 
 struct InboxRows: View {
     private enum LinkState: Equatable {
-        case opening(NotificationID)
+        case opening(NotificationID, ReadTarget?)
         case failed(NotificationID)
     }
 
@@ -13,9 +13,9 @@ struct InboxRows: View {
     @Binding var collapsed: Set<NotificationGroup.ID>
     let reading: InboxReadState
     let readEnabled: Bool
-    let submitRead: ((Set<NotificationID>) -> Void)?
+    let submitRead: ((Set<ReadTarget>) -> Void)?
     let markReadOnOpen: InboxReadState.Submit?
-    let confirmRead: (Set<NotificationID>) -> Void
+    let confirmRead: (Set<ReadTarget>) -> Void
     let resolveLink: ((NotificationID) async throws -> URL)?
 
     @Environment(\.openURL) private var openURL
@@ -42,14 +42,14 @@ struct InboxRows: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .task(id: linkState) {
-            guard case .opening(let id) = linkState, let resolveLink else { return }
+            guard case .opening(let id, let target) = linkState, let resolveLink else { return }
             do {
                 let url = try await resolveLink(id)
-                guard !Task.isCancelled, linkState == .opening(id) else { return }
+                guard !Task.isCancelled, linkState == .opening(id, target) else { return }
                 linkState = nil
-                openNotification(url, id: id)
+                openNotification(url, target: target)
             } catch {
-                guard !Task.isCancelled, linkState == .opening(id) else { return }
+                guard !Task.isCancelled, linkState == .opening(id, target) else { return }
                 linkState = .failed(id)
             }
         }
@@ -58,7 +58,7 @@ struct InboxRows: View {
     private func groupHeader(_ group: NotificationGroup, showAccount: Bool) -> some View {
         let isCollapsed = collapsed.contains(group.id)
         let account = groupAccount(group.id)
-        let eligible = group.notificationIDs.filter { store.notification($0)?.canMarkRead == true }
+        let eligible = group.notificationIDs.compactMap(store.readTarget)
         return HStack(spacing: 8) {
             Button {
                 if isCollapsed { collapsed.remove(group.id) } else { collapsed.insert(group.id) }
@@ -119,12 +119,17 @@ struct InboxRows: View {
         }
     }
 
+    private func isSelected(_ id: NotificationID) -> Bool {
+        guard !reading.selected.isEmpty, let target = store.readTarget(for: id) else { return false }
+        return reading.selected.contains(target)
+    }
+
     private func rows(_ group: NotificationGroup, showAccount: Bool) -> some View {
         ForEach(group.notificationIDs, id: \.self) { id in
             if let item = store.notification(id) {
                 notificationRow(item, showAccount: showAccount)
                     .background(
-                        reading.selected.contains(id) ? Color.accentColor.opacity(0.12) : .clear,
+                        isSelected(id) ? Color.accentColor.opacity(0.12) : .clear,
                         in: RoundedRectangle(cornerRadius: 6))
                 Divider().padding(.leading, 12)
             }
@@ -137,13 +142,13 @@ struct InboxRows: View {
         return Group {
             if reading.isSelecting {
                 Button {
-                    reading.toggle(item.id)
+                    if let target = store.readTarget(for: item.id) { reading.toggle(target) }
                 } label: {
                     content
                 }
                 .buttonStyle(.plain)
                 .disabled(!item.canMarkRead || !readEnabled)
-                .accessibilityAddTraits(reading.selected.contains(item.id) ? .isSelected : [])
+                .accessibilityAddTraits(isSelected(item.id) ? .isSelected : [])
             } else if let link = item.link {
                 Button {
                     open(link, id: item.id)
@@ -158,7 +163,7 @@ struct InboxRows: View {
         .overlay(alignment: .bottomTrailing) {
             if let markRead {
                 Button {
-                    markRead([item.id])
+                    if let target = store.readTarget(for: item.id) { markRead([target]) }
                 } label: {
                     Image(systemName: "checkmark")
                         .font(.caption.weight(.medium))
@@ -180,30 +185,30 @@ struct InboxRows: View {
         switch link {
         case .direct(let url):
             linkState = nil
-            openNotification(url, id: id)
+            openNotification(url, target: store.readTarget(for: id))
         case .inbox(let url):
             linkState = nil
             openURL(url)
         case .deferred:
-            linkState = .opening(id)
+            linkState = .opening(id, store.readTarget(for: id))
         }
     }
 
-    private func openNotification(_ url: URL, id: NotificationID) {
-        guard let markReadOnOpen, store.notification(id)?.canMarkRead == true else {
+    private func openNotification(_ url: URL, target: ReadTarget?) {
+        guard let markReadOnOpen, let target else {
             openURL(url)
             return
         }
         openURL(url) { accepted in
             guard accepted else { return }
-            Task { _ = await markReadOnOpen([id]) }
+            Task { _ = await markReadOnOpen([target]) }
         }
     }
 
     private func row(_ item: InboxNotification, showAccount: Bool, showsReadAction: Bool) -> some View {
         HStack(spacing: 8) {
             if reading.isSelecting {
-                let selected = reading.selected.contains(item.id)
+                let selected = isSelected(item.id)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(selected ? Color.accentColor : Color.secondary)
                     .accessibilityHidden(true)
@@ -255,7 +260,7 @@ extension InboxRows {
 
     private func rowDetail(_ item: InboxNotification, showAccount: Bool) -> String {
         if !reading.isSelecting {
-            if linkState == .opening(item.id) { return "Opening…" }
+            if case .opening(item.id, _) = linkState { return "Opening…" }
             if linkState == .failed(item.id) { return "Couldn’t open link. Click to retry." }
         }
         let reason: String
