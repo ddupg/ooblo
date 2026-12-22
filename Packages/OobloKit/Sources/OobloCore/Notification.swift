@@ -57,10 +57,15 @@ public enum NotificationAction: Hashable, Sendable {
     case snooze
 }
 
+public enum NotificationLink: Equatable, Sendable {
+    case direct(URL)
+    case deferred(URL)
+}
+
 public struct InboxNotification: Identifiable, Sendable {
     public let id: NotificationID
     public let title: String
-    public let url: URL?
+    public let link: NotificationLink?
     public let reference: String?
     public let symbolName: String?
     public let updatedAt: Date
@@ -72,7 +77,7 @@ public struct InboxNotification: Identifiable, Sendable {
     public init(
         id: NotificationID,
         title: String,
-        url: URL? = nil,
+        link: NotificationLink? = nil,
         reference: String? = nil,
         symbolName: String? = nil,
         updatedAt: Date,
@@ -83,7 +88,7 @@ public struct InboxNotification: Identifiable, Sendable {
     ) {
         self.id = id
         self.title = title
-        self.url = url
+        self.link = link
         self.reference = reference
         self.symbolName = symbolName
         self.updatedAt = updatedAt

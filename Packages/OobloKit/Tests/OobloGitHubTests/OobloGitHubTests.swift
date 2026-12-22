@@ -95,8 +95,9 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
     #expect(rows.map(\.reason) == [.mention, .reviewRequested])
     #expect(rows.map(\.reference) == ["#7", "#7"])
     #expect(
-        rows.map { $0.url?.absoluteString } == [
-            "https://github.com/demo/renamed/pull/7", "https://github.com/demo/old/issues/7",
+        rows.map(\.link) == [
+            .direct(try #require(URL(string: "https://github.com/demo/renamed/pull/7"))),
+            .direct(try #require(URL(string: "https://github.com/demo/old/issues/7"))),
         ])
     #expect(store.unreadSummary().total == 1)
 
@@ -111,6 +112,63 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
     #expect(requests[2].url?.absoluteString == nextPage)
     #expect(requests[2].value(forHTTPHeaderField: "If-Modified-Since") == nil)
     #expect(requests[3].value(forHTTPHeaderField: "If-Modified-Since") == lastModified)
+}
+
+@Test func resolvesTheExactReleaseOnDemandUsingTheNotificationAccount() async throws {
+    let endpoint = try #require(URL(string: "https://api.github.com/repos/demo/shared/releases/42"))
+    let page = "https://github.com/demo/shared/releases/tag/preview%2Fv17.0.0-beta.3"
+    let release = """
+        {"id":"11","reason":"subscribed","unread":true,"updated_at":"2026-01-02T03:04:55Z",
+         "repository":{"id":42,"full_name":"demo/shared","html_url":"https://github.com/demo/shared"},
+         "subject":{"title":"17.0 Beta 3","type":"Release","url":"\(endpoint)"}}
+        """
+    let pull = item(id: "11", name: "shared", reason: "mention", updated: 55, isPull: true)
+    let workHTTP = HTTPStub([user(), .init(status: 200, body: "[\(pull)]")])
+    let personalHTTP = HTTPStub([
+        user(20, login: "personal"), .init(status: 200, body: "[\(release)]"),
+        .init(status: 502), .init(status: 200, body: #"{"html_url":"\#(page)"}"#),
+    ])
+    let work = try await GitHubSession.authenticate(token: "work-token", transport: workHTTP.transport)
+    let personal = try await GitHubSession.authenticate(token: "personal-token", transport: personalHTTP.transport)
+    let coordinator = NotificationCoordinator()
+    await coordinator.register(work)
+    await coordinator.register(personal)
+    try await waitForInbox { await coordinator.overview().unread.total == 2 }
+
+    let workID = NotificationID(accountID: work.account.id, remoteID: "11")
+    let personalID = NotificationID(accountID: personal.account.id, remoteID: "11")
+    let row = try #require(await coordinator.snapshot().notification(personalID))
+    #expect(row.link == .deferred(endpoint))
+    #expect(row.reference == nil)
+    #expect(await personalHTTP.requests.count == 2)
+    #expect(try await coordinator.resolveLink(for: workID).absoluteString == "https://github.com/demo/shared/pull/7")
+
+    await #expect(throws: GitHubError.httpStatus(502)) { try await coordinator.resolveLink(for: personalID) }
+    #expect(try await coordinator.resolveLink(for: personalID).absoluteString == page)
+    #expect(await coordinator.overview().unread.total == 2)
+    #expect(await workHTTP.requests.count == 2)
+    let lookups = await personalHTTP.requests.dropFirst(2)
+    #expect(lookups.count == 2)
+    #expect(lookups.allSatisfy { $0.url == endpoint && $0.httpMethod == "GET" })
+    #expect(lookups.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer personal-token" })
+}
+
+@Test func validatesReleaseLinksBeforeRequestingOrOpeningThem() async throws {
+    let fixture = HTTPStub([
+        user(), .init(status: 200, body: #"{"html_url":"https://github.com/another/repo/releases/tag/v1"}"#),
+    ])
+    let session = try await GitHubSession.authenticate(token: "synthetic", transport: fixture.transport)
+    let id = NotificationID(accountID: session.account.id, remoteID: "11")
+    let foreignAccount = AccountID(providerID: session.provider.id, stableID: "20")
+    let foreignID = NotificationID(accountID: foreignAccount, remoteID: id.remoteID)
+    let endpoint = try #require(URL(string: "https://api.github.com/repos/demo/shared/releases/42"))
+    let foreignEndpoint = try #require(URL(string: "https://example.com/repos/demo/shared/releases/42"))
+
+    await #expect(throws: ProviderSessionError.wrongAccount) { try await session.resolveLink(endpoint, for: foreignID) }
+    await #expect(throws: GitHubError.invalidResponse) { try await session.resolveLink(foreignEndpoint, for: id) }
+    #expect(await fixture.requests.count == 1)
+    await #expect(throws: GitHubError.invalidResponse) { try await session.resolveLink(endpoint, for: id) }
+    #expect(await fixture.requests.count == 2)
 }
 
 @Test func failsTheWholeSyncWhenALaterPageFails() async throws {
@@ -240,7 +298,8 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
     #expect(initial.unreadSummary(in: .account(personal.account.id)).total == 1)
     let workID = NotificationID(accountID: work.account.id, remoteID: "11")
     let personalID = NotificationID(accountID: personal.account.id, remoteID: "11")
-    #expect(initial.notification(workID)?.url?.absoluteString == "https://github.com/demo/shared/pull/7")
+    let pullURL = try #require(URL(string: "https://github.com/demo/shared/pull/7"))
+    #expect(initial.notification(workID)?.link == .direct(pullURL))
 
     let writtenAt = Date()
     let outcomes = await coordinator.markRead(ids)

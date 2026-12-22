@@ -2,6 +2,11 @@ import OobloCore
 import SwiftUI
 
 struct InboxRows: View {
+    private enum LinkState: Equatable {
+        case opening(NotificationID)
+        case failed(NotificationID)
+    }
+
     let store: NotificationStore
     let presentation: InboxPresentation
     let showAccounts: Bool
@@ -10,9 +15,11 @@ struct InboxRows: View {
     let readEnabled: Bool
     let submitRead: ((Set<NotificationID>) -> Void)?
     let confirmRead: (Set<NotificationID>) -> Void
+    let resolveLink: ((NotificationID) async throws -> URL)?
 
     @Environment(\.openURL) private var openURL
     @Environment(\.locale) private var locale
+    @State private var linkState: LinkState?
 
     var body: some View {
         ScrollView {
@@ -32,6 +39,18 @@ struct InboxRows: View {
             .padding(.bottom, 2)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .task(id: linkState) {
+            guard case .opening(let id) = linkState, let resolveLink else { return }
+            do {
+                let url = try await resolveLink(id)
+                guard !Task.isCancelled, linkState == .opening(id) else { return }
+                linkState = nil
+                openURL(url)
+            } catch {
+                guard !Task.isCancelled, linkState == .opening(id) else { return }
+                linkState = .failed(id)
+            }
+        }
     }
 
     private func groupHeader(_ group: NotificationGroup, showAccount: Bool) -> some View {
@@ -112,9 +131,15 @@ struct InboxRows: View {
                         .disabled(!item.canMarkRead || !readEnabled)
                         .accessibilityAddTraits(reading.selected.contains(id) ? .isSelected : [])
                     } else {
-                        if let url = item.url {
+                        if let link = item.link {
                             Button {
-                                openURL(url)
+                                switch link {
+                                case .direct(let url):
+                                    linkState = nil
+                                    openURL(url)
+                                case .deferred:
+                                    linkState = .opening(id)
+                                }
                             } label: {
                                 row(item, showAccount: showAccount)
                             }
@@ -179,6 +204,10 @@ struct InboxRows: View {
     }
 
     private func rowDetail(_ item: InboxNotification, showAccount: Bool) -> String {
+        if !reading.isSelecting {
+            if linkState == .opening(item.id) { return "Opening…" }
+            if linkState == .failed(item.id) { return "Couldn’t open link. Click to retry." }
+        }
         let reason: String
         switch item.reason {
         case .mention: reason = "Mentioned you"
