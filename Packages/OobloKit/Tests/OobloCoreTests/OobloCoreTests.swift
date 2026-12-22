@@ -243,3 +243,25 @@ private func expectGroupingModes(
     #expect(store.applyMarkReadResults([item.id: .success(())], to: old) == false)
     #expect(store.unreadSummary().total == 1)
 }
+
+@Test func presentationRevisionTracksContentChangesOnly() throws {
+    var store = NotificationStore()
+    let account = StubProvider.account("A")
+    let empty = store.revision
+    let registration = store.register(account, provider: StubProvider.grouped)
+    #expect(store.revision != empty)
+    let item = StubProvider.item("1", account: account)
+    let snapshot = try StubProvider.snapshot(account, [item])
+    let registered = store.revision
+    store.apply(NotificationSyncResult(update: .snapshot(snapshot)), to: registration)
+    let loaded = store.revision
+    #expect(registered != loaded)
+    store.apply(NotificationSyncResult(update: .unchanged), to: registration)
+    store.applyMarkReadResults([item.id: .failure(MarkReadError.offline)], to: registration)
+    #expect(store.revision == loaded)
+    store.applyMarkReadResults([item.id: .success(())], to: registration)
+    let marked = store.revision
+    #expect(marked != loaded)
+    store.removeAccount(account.id)
+    #expect(store.revision != marked)
+}

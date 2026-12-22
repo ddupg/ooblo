@@ -3,6 +3,7 @@ import SwiftUI
 
 struct InboxView: View {
     @Environment(\.locale) private var locale
+    @State private var projection = InboxProjection()
     @State private var data: InboxData
     @State private var scope = InboxScope.all
     @State private var filter = Filter.all
@@ -50,18 +51,18 @@ struct InboxView: View {
     private var store: NotificationStore { data.store }
 
     private var inboxPresentation: InboxPresentation {
-        store.inbox(
-            in: scope, reason: filter.reason, grouping: grouping, readVisibility: inboxPreferences?.readVisibility)
+        projection.presentation(
+            for: store, scope: scope, reason: filter.reason, mode: grouping,
+            visibility: inboxPreferences?.readVisibility)
     }
 
     var body: some View {
         let accounts = sortedAccounts
         let presentation = inboxPresentation
-        let visible = Set(presentation.groups.flatMap(\.notificationIDs))
-        let selected = eligibleReadIDs(reading.selected, in: visible)
-        let retry = eligibleReadIDs(reading.failed, in: visible)
+        let selected = eligibleReadIDs(reading.selected)
+        let retry = eligibleReadIDs(reading.failed)
         let canSubmit = markRead != nil && data.sync?.isOnline != false && !reading.isSubmitting
-        let receiveRead: ((Set<ReadTarget>) -> Void)? = markRead == nil ? nil : { submitRead($0, visible: visible) }
+        let receiveRead: ((Set<ReadTarget>) -> Void)? = markRead == nil ? nil : { submitRead($0) }
         return VStack(spacing: 10) {
             toolbar(accounts: accounts, presentation: presentation)
             if alertUnavailable {
@@ -83,7 +84,7 @@ struct InboxView: View {
                     submitRead: receiveRead,
                     markReadOnOpen: markRead,
                     confirmRead: { ids in
-                        reading.confirmation = eligibleReadIDs(ids, in: visible)
+                        reading.confirmation = eligibleReadIDs(ids)
                         isConfirming = !reading.confirmation.isEmpty
                     },
                     resolveLink: resolveLink)
@@ -108,7 +109,7 @@ struct InboxView: View {
         }
         .onChange(of: filter) { reading.cancelSelection() }
         .confirmationDialog("Mark notifications as read?", isPresented: $isConfirming, titleVisibility: .visible) {
-            Button("Mark as read") { submitRead(reading.confirmation, visible: visible) }
+            Button("Mark as read") { submitRead(reading.confirmation) }
             Button("Cancel", role: .cancel) { reading.confirmation.removeAll() }
         } message: {
             Text("\(reading.confirmation.count) notifications in this group and filter")
@@ -199,13 +200,23 @@ extension InboxView {
         Dictionary(uniqueKeysWithValues: store.accounts.map { ($0.id, store.displayName(for: $0.id) ?? $0.name) })
     }
 
-    private func eligibleReadIDs(_ ids: Set<ReadTarget>, in visible: Set<NotificationID>) -> Set<ReadTarget> {
-        ids.filter { visible.contains($0.id) && store.readTarget(for: $0.id) == $0 }
+    private func eligibleReadIDs(_ ids: Set<ReadTarget>) -> Set<ReadTarget> {
+        // Eligible targets are unread, so the read-visibility preference cannot hide them.
+        ids.filter { target in
+            let id = target.id
+            guard store.readTarget(for: id) == target else { return false }
+            if let reason = filter.reason, store.notification(id)?.reason != reason { return false }
+            switch scope {
+            case .all: return true
+            case .account(let account): return id.accountID == account
+            case .provider(let provider): return id.accountID.providerID == provider
+            }
+        }
     }
 
-    private func submitRead(_ ids: Set<ReadTarget>, visible: Set<NotificationID>) {
+    private func submitRead(_ ids: Set<ReadTarget>) {
         guard let markRead else { return }
-        reading.submit(eligibleReadIDs(ids, in: visible), names: accountNames, using: markRead)
+        reading.submit(eligibleReadIDs(ids), names: accountNames, using: markRead)
     }
 
     private func toolbar(accounts: [NotificationAccount], presentation: InboxPresentation) -> some View {

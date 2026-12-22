@@ -64,3 +64,29 @@ extension InboxData {
         return stream
     }
 }
+
+/// Retain only the active query while the popover exists. Sync progress and selection do not affect membership.
+@MainActor
+final class InboxProjection {
+    private struct Query: Equatable {
+        let revision: UUID
+        let scope: InboxScope
+        let reason: NotificationReason?
+        var mode: GroupingMode
+        let visibility: InboxReadVisibility?
+    }
+
+    private var last: (query: Query, presentation: InboxPresentation)?
+
+    func presentation(
+        for store: NotificationStore, scope: InboxScope, reason: NotificationReason?, mode: GroupingMode,
+        visibility: InboxReadVisibility?
+    ) -> InboxPresentation {
+        var query = Query(revision: store.revision, scope: scope, reason: reason, mode: mode, visibility: visibility)
+        if let last, last.query == query { return last.presentation }
+        let presentation = store.inbox(in: scope, reason: reason, grouping: mode, readVisibility: visibility)
+        query.mode = presentation.mode
+        last = (query, presentation)
+        return presentation
+    }
+}
