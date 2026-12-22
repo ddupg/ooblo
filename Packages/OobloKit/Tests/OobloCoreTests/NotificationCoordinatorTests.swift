@@ -238,6 +238,30 @@ private func eventually(_ condition: () async -> Bool) async throws {
     try await second.resolve(.success(try second.snapshot(at: 2)))
 }
 
+@Test func markingAnotherNotificationReadWaitsForTheAccountsActiveWrite() async throws {
+    let timeline = TestTimeline()
+    let coordinator = NotificationCoordinator(clock: timeline.clock)
+    let session = ControlledSession("A")
+    let firstID = NotificationID(accountID: session.account.id, remoteID: "shared")
+    let secondID = NotificationID(accountID: session.account.id, remoteID: "new")
+    await coordinator.register(session)
+    try await eventually { await session.validators.count == 1 }
+    try await session.resolve(.success(try session.snapshot(at: 1, withNewThread: true)))
+    try await eventually { await coordinator.overview().unread.total == 2 }
+
+    let first = Task { await coordinator.markRead([firstID]) }
+    try await eventually { await session.writes == [[firstID]] }
+    let second = Task { await coordinator.markRead([secondID]) }
+    await Task.yield()
+    #expect(await session.writes == [[firstID]])
+    try await session.resolveWrite([firstID: .success(())])
+    try #require(await first.value[firstID]).get()
+    try await eventually { await session.writes == [[firstID], [secondID]] }
+    try await session.resolveWrite([secondID: .success(())])
+    try #require(await second.value[secondID]).get()
+    #expect(await coordinator.overview().unread.total == 0)
+}
+
 @Test func removingAnAccountInvalidatesAnInflightWrite() async throws {
     let timeline = TestTimeline()
     let coordinator = NotificationCoordinator(clock: timeline.clock)

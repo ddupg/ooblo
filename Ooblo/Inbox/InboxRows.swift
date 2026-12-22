@@ -14,6 +14,7 @@ struct InboxRows: View {
     let reading: InboxReadState
     let readEnabled: Bool
     let submitRead: ((Set<NotificationID>) -> Void)?
+    let markReadOnOpen: InboxReadState.Submit?
     let confirmRead: (Set<NotificationID>) -> Void
     let resolveLink: ((NotificationID) async throws -> URL)?
 
@@ -46,7 +47,7 @@ struct InboxRows: View {
                 let url = try await resolveLink(id)
                 guard !Task.isCancelled, linkState == .opening(id) else { return }
                 linkState = nil
-                openURL(url)
+                openNotification(url, id: id)
             } catch {
                 guard !Task.isCancelled, linkState == .opening(id) else { return }
                 linkState = .failed(id)
@@ -145,13 +146,7 @@ struct InboxRows: View {
                 .accessibilityAddTraits(reading.selected.contains(item.id) ? .isSelected : [])
             } else if let link = item.link {
                 Button {
-                    switch link {
-                    case .direct(let url), .inbox(let url):
-                        linkState = nil
-                        openURL(url)
-                    case .deferred:
-                        linkState = .opening(item.id)
-                    }
+                    open(link, id: item.id)
                 } label: {
                     content
                 }
@@ -178,6 +173,30 @@ struct InboxRows: View {
                 .padding(.trailing, 10)
                 .padding(.bottom, 3)
             }
+        }
+    }
+
+    private func open(_ link: NotificationLink, id: NotificationID) {
+        switch link {
+        case .direct(let url):
+            linkState = nil
+            openNotification(url, id: id)
+        case .inbox(let url):
+            linkState = nil
+            openURL(url)
+        case .deferred:
+            linkState = .opening(id)
+        }
+    }
+
+    private func openNotification(_ url: URL, id: NotificationID) {
+        guard let markReadOnOpen, store.notification(id)?.canMarkRead == true else {
+            openURL(url)
+            return
+        }
+        openURL(url) { accepted in
+            guard accepted else { return }
+            Task { _ = await markReadOnOpen([id]) }
         }
     }
 
@@ -216,7 +235,9 @@ struct InboxRows: View {
         .frame(height: 38)
         .contentShape(Rectangle())
     }
+}
 
+extension InboxRows {
     private func rowTime(_ updatedAt: Date) -> some View {
         let fullTime = updatedAt.formatted(.relative(presentation: .numeric, unitsStyle: .wide).locale(locale))
         let elapsed = Duration.seconds(max(0, Date.now.timeIntervalSince(updatedAt)))

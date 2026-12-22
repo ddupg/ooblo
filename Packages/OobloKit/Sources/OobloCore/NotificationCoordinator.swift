@@ -307,11 +307,7 @@ extension NotificationCoordinator {
                     return false
                 })
             guard !pending.isEmpty else { continue }
-            if let job = queueMarkRead(pending, registration: registration) {
-                jobs.append((pending, job))
-            } else {
-                for id in pending { results[id] = .failure(MarkReadError.inProgress) }
-            }
+            jobs.append((pending, queueMarkRead(pending, registration: registration)))
         }
         pump()
         for (pending, job) in jobs {
@@ -321,11 +317,16 @@ extension NotificationCoordinator {
         return results
     }
 
-    private func queueMarkRead(_ ids: Set<NotificationID>, registration: NotificationStore.Registration) -> ReadJob? {
-        if let existing = activeWrites[registration] {
-            return ids.isSubset(of: existing.ids) ? existing.task : nil
+    private func queueMarkRead(_ ids: Set<NotificationID>, registration: NotificationStore.Registration) -> ReadJob {
+        if let existing = activeWrites[registration], ids.isSubset(of: existing.ids) { return existing.task }
+        if let previous = activeWrites.first(where: { $0.key.accountID == registration.accountID })?.value.task {
+            return Task { [self] in
+                _ = await previous.value
+                guard connections[registration.accountID]?.registration == registration, !Task.isCancelled
+                else { return [:] }
+                return await markRead(ids)
+            }
         }
-        guard !activeWrites.keys.contains(where: { $0.accountID == registration.accountID }) else { return nil }
         let precedingSync = activeSyncs[registration]
         let task = Task { [weak self] in
             await precedingSync?.value
