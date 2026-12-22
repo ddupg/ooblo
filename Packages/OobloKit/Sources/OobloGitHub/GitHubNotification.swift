@@ -32,6 +32,13 @@ struct GitHubNotification: Decodable {
         let type: String
         let url: URL?
 
+        func releaseEndpoint(in repository: Repository) -> URL? {
+            guard type == "Release", let url, let repositoryURL = repository.webURL,
+                let release = GitHubReleaseLink(endpoint: url), release.matchesRepository(repositoryURL)
+            else { return nil }
+            return url
+        }
+
         func webURL(in repository: Repository) -> URL? {
             guard let apiURL = url, let repositoryURL = repository.webURL,
                 apiURL.scheme == "https", apiURL.host == "api.github.com",
@@ -59,7 +66,10 @@ struct GitHubNotification: Decodable {
         case "review_requested": mappedReason = .reviewRequested
         default: mappedReason = .other(reason)
         }
-        let link = subject.webURL(in: repository)
+        let webURL = subject.webURL(in: repository)
+        let link =
+            webURL.map(NotificationLink.direct)
+            ?? subject.releaseEndpoint(in: repository).map(NotificationLink.deferred)
         let symbol: String?
         switch subject.type {
         case "PullRequest": symbol = "arrow.triangle.branch"
@@ -69,8 +79,8 @@ struct GitHubNotification: Decodable {
         return InboxNotification(
             id: NotificationID(accountID: accountID, remoteID: id),
             title: subject.title,
-            url: link,
-            reference: link.map { "#" + $0.lastPathComponent },
+            link: link,
+            reference: webURL.map { "#" + $0.lastPathComponent },
             symbolName: symbol,
             updatedAt: updatedAt,
             reason: mappedReason,

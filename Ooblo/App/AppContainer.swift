@@ -80,7 +80,8 @@ final class AppContainer: NSObject, NSWindowDelegate {
                 Task { await coordinator.refresh(scope) }
             },
             openSettings: { [weak self] in self?.showSettings() },
-            markRead: { [coordinator] ids in await coordinator.markRead(ids) })
+            markRead: { [coordinator] ids in await coordinator.markRead(ids) },
+            resolveLink: { [coordinator] id in try await coordinator.resolveLink(for: id) })
     }
 
     func showSettings() {

@@ -16,6 +16,7 @@ struct InboxView: View {
     private let refresh: ((InboxScope) -> Void)?
     private let openSettings: (() -> Void)?
     private let markRead: InboxReadState.Submit?
+    private let resolveLink: ((NotificationID) async throws -> URL)?
 
     init(
         size: CGSize,
@@ -23,7 +24,8 @@ struct InboxView: View {
         updates: (() async -> AsyncStream<InboxData>)? = nil,
         refresh: ((InboxScope) -> Void)? = nil,
         openSettings: (() -> Void)? = nil,
-        markRead: InboxReadState.Submit? = nil
+        markRead: InboxReadState.Submit? = nil,
+        resolveLink: ((NotificationID) async throws -> URL)? = nil
     ) {
         self.size = size
         _data = State(initialValue: data)
@@ -31,6 +33,7 @@ struct InboxView: View {
         self.refresh = refresh
         self.openSettings = openSettings
         self.markRead = markRead
+        self.resolveLink = resolveLink
     }
 
     private var store: NotificationStore { data.store }
@@ -59,7 +62,8 @@ struct InboxView: View {
                     confirmRead: { ids in
                         reading.confirmation = eligibleReadIDs(ids, in: visible)
                         isConfirming = !reading.confirmation.isEmpty
-                    })
+                    },
+                    resolveLink: resolveLink)
             }
             Divider()
             if let receiveRead, !accounts.isEmpty {

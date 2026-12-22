@@ -140,7 +140,7 @@ private func expectGroupingModes(
     #expect(after.map(\.id) == before.map(\.id))
     #expect(after.map(\.descriptor?.title) == ["Renamed", "Shared", nil])
     #expect(store.notification(missing.id)?.actions == [.markRead])
-    #expect(store.notification(missing.id)?.url == missing.url)
+    #expect(store.notification(missing.id)?.link == missing.link)
     let session = StubProviderSession(account: account, provider: StubProvider.grouped, snapshot: renamed)
     var result = await session.perform(.markRead, on: [missing.id])
     result[dangling.id] = .failure(ProviderSessionError.rateLimited(retryAt: nil))

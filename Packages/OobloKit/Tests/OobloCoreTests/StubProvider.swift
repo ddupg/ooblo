@@ -60,7 +60,7 @@ enum StubProvider {
         InboxNotification(
             id: NotificationID(accountID: account.id, remoteID: remoteID),
             title: "Shared pull request",
-            url: URL(string: "https://example.com/pull/1"),
+            link: URL(string: "https://example.com/pull/1").map(NotificationLink.direct),
             updatedAt: Date(timeIntervalSince1970: time),
             reason: reason,
             isUnread: unread,

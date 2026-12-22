@@ -1,21 +1,5 @@
 import Foundation
 
-public enum AccountSyncState: Equatable, Sendable {
-    case waiting
-    case syncing
-    case current(Date)
-    case retrying
-    case authenticationRequired
-}
-
-public struct SyncOverview: Sendable {
-    public let unread: UnreadSummary
-    public let isOnline: Bool
-    public let accounts: [AccountID: AccountSyncState]
-    /// Advances when an applied snapshot contains a new unread mention.
-    public let mentionSequence: UInt64
-}
-
 /// Owns the live store and schedules all accounts on one monotonic timer.
 public actor NotificationCoordinator {
     public typealias ActivityHandler = @Sendable (NotificationAccount, [InboxNotification]) -> Void
@@ -285,6 +269,24 @@ public actor NotificationCoordinator {
     }
 }
 extension NotificationCoordinator {
+    public func resolveLink(for id: NotificationID) async throws -> URL {
+        guard let link = store.notification(id)?.link else { throw NotificationLinkError.unavailable }
+        switch link {
+        case .direct(let url):
+            return url
+        case .deferred(let endpoint):
+            guard let connection = connections[id.accountID] else { throw NotificationLinkError.unavailable }
+            guard isOnline else { throw NotificationLinkError.offline }
+            guard connection.state != .authenticationRequired else { throw ProviderSessionError.authenticationRequired }
+            let url = try await connection.session.resolveLink(endpoint, for: id)
+            try Task.checkCancellation()
+            guard connections[id.accountID]?.registration == connection.registration,
+                store.notification(id)?.link == link
+            else { throw NotificationLinkError.unavailable }
+            return url
+        }
+    }
+
     /// Freeze and validate all submitted IDs before any account begins a write.
     public func markRead(_ ids: Set<NotificationID>) async -> NotificationActionResults {
         var results: NotificationActionResults = [:]

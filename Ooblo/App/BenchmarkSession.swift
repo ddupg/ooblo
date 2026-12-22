@@ -21,7 +21,8 @@
             }
             return InboxNotification(
                 id: NotificationID(accountID: account, remoteID: remoteID),
-                title: title, url: url, reference: "#\(remoteID)", symbolName: "arrow.triangle.branch",
+                title: title, link: .direct(url), reference: "#\(remoteID)",
+                symbolName: "arrow.triangle.branch",
                 updatedAt: updatedAt, reason: mapped, isUnread: unread && !locallyRead, actions: [.markRead],
                 groupIDs: ["repository": repository])
         }

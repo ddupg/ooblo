@@ -67,8 +67,22 @@ public protocol ProviderSession: Sendable {
     /// Return a complete account snapshot or unchanged. A failed page fails the sync.
     func sync(validator: String?) async throws -> NotificationSyncResult
 
+    /// Resolve a link for this account. Reject foreign IDs before making a request.
+    func resolveLink(_ endpoint: URL, for id: NotificationID) async throws -> URL
+
     /// Return an outcome for each ID. Reject foreign IDs without issuing a remote operation for them.
     func perform(_ operation: NotificationOperation, on ids: Set<NotificationID>) async -> NotificationActionResults
+}
+
+extension ProviderSession {
+    public func resolveLink(_ endpoint: URL, for id: NotificationID) async throws -> URL {
+        throw ProviderSessionError.unsupportedOperation
+    }
+}
+
+public enum NotificationLinkError: Error, Equatable {
+    case unavailable
+    case offline
 }
 
 public enum MarkReadError: Error, Equatable {

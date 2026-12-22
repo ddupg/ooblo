@@ -136,6 +136,14 @@ public actor GitHubSession: ProviderSession {
         return NotificationSyncResult(update: .snapshot(snapshot), validator: lastModified, pollInterval: pollInterval)
     }
 
+    public func resolveLink(_ endpoint: URL, for id: NotificationID) async throws -> URL {
+        guard id.accountID == account.id else { throw ProviderSessionError.wrongAccount }
+        guard let release = GitHubReleaseLink(endpoint: endpoint) else { throw GitHubError.invalidResponse }
+        try await verifyRestoredCredentials()
+        let (data, _) = try await client.request(endpoint, accepting: [200])
+        return try release.webURL(from: data)
+    }
+
     public func perform(
         _ operation: NotificationOperation, on ids: Set<NotificationID>
     ) async -> NotificationActionResults {
