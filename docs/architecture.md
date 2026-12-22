@@ -16,6 +16,19 @@ products from one local Swift package. There are no external package dependencie
 - Providers define grouping dimensions and stable group IDs. The core groups a filtered snapshot locally. Missing group data must never hide a notification.
 - Use Swift concurrency for synchronization, URLSession and Codable for HTTP, and Keychain for credentials. Views and menu bar updates run on the main actor.
 
+## Notification icons
+
+Providers can supply a system symbol or a template image from their own resource
+bundle, with a label for tooltips and VoiceOver. The inbox renders icons at 16 pt
+and uses a bell when the provider omits the icon. The unread dot and the reason
+are independent of the subject type.
+
+OobloGitHub bundles six unmodified 16 px SVGs from
+[Primer Octicons 19.44.0](https://github.com/primer/octicons/tree/29e4a4b83fd280f6bb05ac903e5ea36aa80001b7/icons)
+with their [MIT license](../Packages/OobloKit/Sources/OobloGitHub/Resources/Octicons-LICENSE.txt).
+GitHub notifications identify the subject type but do not reliably report its
+state. Icons use a neutral tint without fetching extra details.
+
 ## Lifetime
 
 Keep the status item and a compact notification store alive. Use one scheduler

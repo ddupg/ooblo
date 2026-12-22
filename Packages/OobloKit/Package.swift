@@ -11,7 +11,11 @@ let package = Package(
     ],
     targets: [
         .target(name: "OobloCore"),
-        .target(name: "OobloGitHub", dependencies: ["OobloCore"]),
+        .target(
+            name: "OobloGitHub",
+            dependencies: ["OobloCore"],
+            resources: [.process("Resources/Octicons.xcassets"), .copy("Resources/Octicons-LICENSE.txt")]
+        ),
         .testTarget(name: "OobloCoreTests", dependencies: ["OobloCore"]),
         .testTarget(name: "OobloGitHubTests", dependencies: ["OobloGitHub"]),
     ]

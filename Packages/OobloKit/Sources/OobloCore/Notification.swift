@@ -63,12 +63,27 @@ public enum NotificationLink: Equatable, Sendable {
     case inbox(URL)
 }
 
+public struct NotificationIcon: Sendable {
+    public enum Source: Sendable {
+        case system(String)
+        case asset(String, bundle: Bundle)
+    }
+
+    public let source: Source
+    public let label: String
+
+    public init(_ source: Source, label: String) {
+        self.source = source
+        self.label = label
+    }
+}
+
 public struct InboxNotification: Identifiable, Sendable {
     public let id: NotificationID
     public let title: String
     public let link: NotificationLink?
     public let reference: String?
-    public let symbolName: String?
+    public let icon: NotificationIcon?
     public let updatedAt: Date
     public let reason: NotificationReason
     public internal(set) var isUnread: Bool
@@ -80,7 +95,7 @@ public struct InboxNotification: Identifiable, Sendable {
         title: String,
         link: NotificationLink? = nil,
         reference: String? = nil,
-        symbolName: String? = nil,
+        icon: NotificationIcon? = nil,
         updatedAt: Date,
         reason: NotificationReason,
         isUnread: Bool,
@@ -91,7 +106,7 @@ public struct InboxNotification: Identifiable, Sendable {
         self.title = title
         self.link = link
         self.reference = reference
-        self.symbolName = symbolName
+        self.icon = icon
         self.updatedAt = updatedAt
         self.reason = reason
         self.isUnread = isUnread

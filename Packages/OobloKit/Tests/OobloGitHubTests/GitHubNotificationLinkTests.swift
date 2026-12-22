@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import OobloCore
 import Testing
@@ -66,16 +67,42 @@ private struct ExactRoute {
     }
 }
 
+@Test @MainActor func subjectIconsDoNotRequireLinksOrDependOnTheNotificationReason() throws {
+    let fixtures = [
+        ("Issue", "issue-opened", "Issue"),
+        ("PullRequest", "git-pull-request", "Pull request"),
+        ("Discussion", "comment-discussion", "Discussion"),
+        ("Commit", "git-commit", "Commit"),
+        ("WorkflowRun", "workflow", "Workflow run"),
+        ("Release", "tag", "Release"),
+    ]
+    for (type, asset, label) in fixtures {
+        for reason in ["subscribed", "review_requested"] {
+            let row = try notification(type: type, endpoint: nil, reason: reason)
+            let icon = try #require(row.icon)
+            #expect(icon.label == label)
+            guard case .asset(let name, let bundle) = icon.source else {
+                Issue.record("Expected an Octicon for \(type)")
+                continue
+            }
+            #expect(name == asset)
+            #expect(bundle.image(forResource: name) != nil)
+        }
+    }
+    let unknown = try notification(type: "FutureType", endpoint: nil)
+    #expect(unknown.icon == nil)
+}
+
 @Test func fallsBackToGitHubInboxForInvalidRepositoryMetadata() throws {
     let row = try notification(type: "Unknown", endpoint: nil, repository: "../inbox")
     #expect(row.link == .inbox(try #require(URL(string: "https://github.com/notifications"))))
 }
 
 private func notification(
-    type: String, endpoint: String?, repository: String = "lance-format/lance"
+    type: String, endpoint: String?, repository: String = "lance-format/lance", reason: String = "subscribed"
 ) throws -> InboxNotification {
     let data = try JSONSerialization.data(withJSONObject: [
-        "id": "42", "reason": "subscribed", "unread": true, "updated_at": "2026-12-21T12:00:00Z",
+        "id": "42", "reason": reason, "unread": true, "updated_at": "2026-12-21T12:00:00Z",
         "repository": ["id": 42, "full_name": repository],
         "subject": [
             "title": "[VOTE] Release Candidate v16.0.0-rc.2", "type": type, "url": endpoint as Any? ?? NSNull(),

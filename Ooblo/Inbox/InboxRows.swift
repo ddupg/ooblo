@@ -217,10 +217,7 @@ struct InboxRows: View {
                 Circle().fill(item.isUnread ? Color.orange : .clear).frame(width: 6, height: 6)
                     .accessibilityLabel(item.isUnread ? "Unread" : "Read")
             }
-            Image(systemName: item.symbolName ?? "bell")
-                .foregroundStyle(item.reason == .reviewRequested ? Color.green : Color.purple)
-                .frame(width: 16)
-                .accessibilityHidden(true)
+            subjectIcon(item.icon)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).font(.system(size: 13, weight: item.isUnread ? .semibold : .regular))
                     .lineLimit(1)
@@ -244,6 +241,25 @@ struct InboxRows: View {
 }
 
 extension InboxRows {
+    private func subjectIcon(_ icon: NotificationIcon?) -> some View {
+        let image: Image =
+            switch icon?.source {
+            case .asset(let name, let bundle): Image(name, bundle: bundle)
+            case .system(let name): Image(systemName: name)
+            case nil: Image(systemName: "bell")
+            }
+        let label = icon?.label ?? "Notification"
+        return
+            image
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 16, height: 16)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(label)
+            .help(label)
+    }
+
     private func rowTime(_ updatedAt: Date) -> some View {
         let fullTime = updatedAt.formatted(.relative(presentation: .numeric, unitsStyle: .wide).locale(locale))
         let elapsed = Duration.seconds(max(0, Date.now.timeIntervalSince(updatedAt)))
