@@ -9,6 +9,8 @@ products from one local Swift package. There are no external package dependencie
 | OobloCore | Account identity, provider contracts, grouping, scheduling and notification state | Swift standard library, Foundation |
 | OobloGitHub | Authentication, API requests, pagination, notification mapping and repository grouping | OobloCore, Foundation |
 
+See [Add a notification provider](providers.md) for a synthetic feed and test checklist.
+
 ## Boundaries
 
 - Register providers at the app composition root. Keep provider-specific types out of shared views and the core.
