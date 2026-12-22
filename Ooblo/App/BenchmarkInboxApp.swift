@@ -10,7 +10,8 @@
         private let notificationCount: Int
         private let input = FileHandle.standardInput
         private var commands = ""
-        private var latest = InboxData(store: NotificationStore())
+        private var rendered = false
+        private let preferences = InboxPreferences(preferences: UserDefaults(suiteName: UUID().uuidString)!)
         private var menuBar: MenuBarController?
         private weak var lastPanel: NSViewController?
 
@@ -38,25 +39,27 @@
         func applicationDidFinishLaunching(_ notification: Notification) {
             let menuBar = MenuBarController { [weak self] size in
                 guard let self else { return NSViewController() }
-                let panel = NSHostingController(
-                    rootView: InboxView(
-                        size: size,
-                        data: latest,
-                        updates: { [coordinator] in await InboxData.updates(from: coordinator) },
-                        markRead: { [coordinator] in await coordinator.markRead($0) }))
+                var inbox = InboxView(
+                    size: size, inboxPreferences: preferences,
+                    updates: { [coordinator] in await InboxData.updates(from: coordinator) },
+                    markRead: { [coordinator] in await coordinator.markRead($0) })
+                inbox.snapshotRendered = { [weak self] in self?.rendered = true }
+                let panel = NSHostingController(rootView: inbox)
                 lastPanel = panel
                 return panel
             }
             self.menuBar = menuBar
             Task {
+                await coordinator.setReadVisibility(preferences.readVisibility)
                 for session in sessions { await coordinator.register(session) }
+                var ready = false
                 for await _ in await coordinator.changes() {
-                    let state = await coordinator.inboxSnapshot()
-                    if state.sync.accounts.values.allSatisfy({ if case .current = $0 { true } else { false } }) {
-                        menuBar.update(unreadCount: state.sync.unread.total)
+                    let sync = await coordinator.overview()
+                    menuBar.update(unreadCount: sync.unread.total)
+                    if !ready, sync.accounts.values.allSatisfy({ if case .current = $0 { true } else { false } }) {
+                        ready = true
                         write("ooblo-benchmark-ready \(notificationCount)")
                         startReading()
-                        break
                     }
                 }
             }
@@ -127,20 +130,20 @@
         }
 
         private func openPanel() async throws {
-            let state = await coordinator.inboxSnapshot()
-            latest = InboxData(store: state.store, sync: state.sync)
+            rendered = false
             guard menuBar?.openBenchmarkPopover() == true, let panel = lastPanel else {
                 throw BenchmarkFailure.open
             }
+            let timeout = ContinuousClock.now + .seconds(2)
+            while !rendered {
+                guard ContinuousClock.now < timeout else { throw BenchmarkFailure.missingSnapshot }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            guard await coordinator.observationCount == 2 else { throw BenchmarkFailure.missingObserver }
             panel.view.layoutSubtreeIfNeeded()
             panel.view.window?.displayIfNeeded()
             if let window = panel.view.window, let screen = window.screen, !screen.frame.contains(window.frame) {
                 throw BenchmarkFailure.clippedPopover
-            }
-            let timeout = ContinuousClock.now + .seconds(2)
-            while await coordinator.observationCount == 0 {
-                guard ContinuousClock.now < timeout else { throw BenchmarkFailure.missingObserver }
-                try await Task.sleep(for: .milliseconds(5))
             }
         }
 
@@ -149,11 +152,10 @@
             let timeout = ContinuousClock.now + .seconds(2)
             while true {
                 let observers = await coordinator.observationCount
-                if lastPanel == nil, observers == 0 { break }
+                if lastPanel == nil, observers == 1 { break }
                 guard ContinuousClock.now < timeout else { throw BenchmarkFailure.retainedPanelOrObserver }
                 try await Task.sleep(for: .milliseconds(5))
             }
-            latest = InboxData(store: NotificationStore())
         }
 
         private func write(_ message: String) {
@@ -161,7 +163,7 @@
         }
 
         private enum BenchmarkFailure: Error {
-            case open, clippedPopover, missingObserver, retainedPanelOrObserver, write, command
+            case open, missingSnapshot, clippedPopover, missingObserver, retainedPanelOrObserver, write, command
         }
     }
 

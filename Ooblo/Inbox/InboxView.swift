@@ -11,6 +11,10 @@ struct InboxView: View {
     @State private var reading = InboxReadState()
     @State private var isConfirming = false
 
+    #if OOBLO_BENCHMARK
+        var snapshotRendered: (() -> Void)?
+    #endif
+
     private let size: CGSize
     private let inboxPreferences: InboxPreferences?
     private let updates: (() async -> AsyncStream<InboxData>)?
@@ -93,6 +97,11 @@ struct InboxView: View {
         } message: {
             Text("\(reading.confirmation.count) notifications in this group and filter")
         }
+        #if OOBLO_BENCHMARK
+            .onChange(of: data.sync != nil) { _, ready in
+                if ready { snapshotRendered?() }
+            }
+        #endif
         .task {
             guard let updates else { return }
             for await value in await updates() {
