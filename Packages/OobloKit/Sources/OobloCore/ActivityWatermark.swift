@@ -7,13 +7,13 @@ struct ActivityWatermark {
     private var idsAtLastUpdate: Set<NotificationID> = []
 
     mutating func advance(
-        with snapshot: NotificationSnapshot, previous: NotificationSnapshot?
+        with snapshot: NotificationSnapshot, previous: NotificationSnapshot?, supportsReadStatus: Bool
     ) -> [InboxNotification] {
         var activity: [InboxNotification] = []
         var newest = lastUpdate
         var newestIDs = idsAtLastUpdate
         for item in snapshot.notifications.values {
-            if let previous, item.isUnread {
+            if let previous, !supportsReadStatus || item.isUnread {
                 let hasUpdate =
                     previous.notifications[item.id].map { item.updatedAt > $0.updatedAt }
                     ?? (item.updatedAt > lastUpdate

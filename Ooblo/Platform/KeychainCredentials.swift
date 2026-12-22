@@ -2,12 +2,11 @@ import Foundation
 import OobloCore
 import Security
 
-@MainActor
-protocol GitHubCredentials {
-    func accounts() throws -> [NotificationAccount]
-    func token(for account: AccountID) throws -> String
-    func save(_ token: String, for account: NotificationAccount) throws
-    func remove(_ account: AccountID) throws
+protocol CredentialStore: Sendable {
+    func accounts() async throws -> [NotificationAccount]
+    func token(for account: AccountID) async throws -> String
+    func save(_ token: String, for account: NotificationAccount) async throws
+    func remove(_ account: AccountID) async throws
 }
 
 enum CredentialError: Error, Equatable {
@@ -15,10 +14,15 @@ enum CredentialError: Error, Equatable {
     case invalidItem
 }
 
-@MainActor
-struct KeychainCredentials: GitHubCredentials {
+/// Keep synchronous Security calls serialized and off the UI actor.
+actor KeychainCredentials: CredentialStore {
     let service: String
     let providerID: ProviderID
+
+    init(service: String, providerID: ProviderID) {
+        self.service = service
+        self.providerID = providerID
+    }
 
     func accounts() throws -> [NotificationAccount] {
         var query = query()
