@@ -134,7 +134,7 @@ struct InboxRows: View {
                         if let link = item.link {
                             Button {
                                 switch link {
-                                case .direct(let url):
+                                case .direct(let url), .inbox(let url):
                                     linkState = nil
                                     openURL(url)
                                 case .deferred:
@@ -215,6 +215,7 @@ struct InboxRows: View {
         case .other(let label): reason = label.replacingOccurrences(of: "_", with: " ").capitalized
         }
         let account = showAccount ? store.account(item.id.accountID)?.name : nil
-        return [item.reference, reason, account].compactMap { $0 }.joined(separator: " · ")
+        let destination: String? = if case .inbox = item.link, !reading.isSelecting { "Open in inbox" } else { nil }
+        return [item.reference, destination, reason, account].compactMap { $0 }.joined(separator: " · ")
     }
 }
