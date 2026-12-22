@@ -48,6 +48,8 @@ that received the notification. Your browser may be signed into a different
 account. Ooblo cannot confirm that the page loaded. A fallback link labeled
 **Open in inbox** leaves the notification unchanged.
 
+[Preference file and migration](docs/configuration.md)
+
 ## Development
 
 Open `Ooblo.xcodeproj` or run `./scripts/check.sh` to lint, test and build.

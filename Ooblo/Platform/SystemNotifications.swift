@@ -1,20 +1,15 @@
 import Foundation
-import Observation
 import OobloCore
 import UserNotifications
 
-@Observable @MainActor
+@MainActor
 final class SystemNotifications {
     nonisolated static let destinationKey = "ooblo.destination"
-    private static let enabledKey = "SystemNotificationsEnabled"
-    private let preferences: UserDefaults
-    var isEnabled: Bool {
-        didSet { preferences.set(isEnabled, forKey: Self.enabledKey) }
-    }
+    private let preferences: Preferences
+    var isEnabled: Bool { preferences.notificationsEnabled }
 
-    init(preferences: UserDefaults = .standard) {
+    init(preferences: Preferences) {
         self.preferences = preferences
-        isEnabled = preferences.bool(forKey: Self.enabledKey)
     }
 
     func requestPermission() async -> Bool {

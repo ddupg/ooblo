@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "notifications": {
+    "enabled": true
+  },
+  "providers": {
+    "github": {
+      "show_read": true,
+      "show_read_by_account": {
+        "123": false
+      }
+    }
+  }
+}
