@@ -20,6 +20,7 @@ enum OobloApp {
         #endif
 
         let app = NSApplication.shared
+        app.mainMenu = ApplicationMenu.make()
         let delegate = AppDelegate()
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }

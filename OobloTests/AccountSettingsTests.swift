@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import OobloCore
 import OobloGitHub
@@ -76,6 +77,7 @@ enum AccountSettingsTests {
 
         try await checkRestore(credentials, work: work, personal: personal)
         try checkPreferences()
+        try checkStandardEditingShortcuts()
         print(
             keychain ? "Account settings and isolated macOS Keychain passed" : "Account settings and preferences passed"
         )
@@ -118,6 +120,21 @@ enum AccountSettingsTests {
         try check(SystemNotifications(preferences: defaults).isEnabled, "alert preference persists")
         preference.isEnabled = false
         try check(!SystemNotifications(preferences: defaults).isEnabled, "turn alerts off")
+    }
+
+    @MainActor
+    private static func checkStandardEditingShortcuts() throws {
+        let edit = ApplicationMenu.make().items.first { $0.submenu?.title == "Edit" }?.submenu
+        let actions: [(String, Selector)] = [
+            ("x", #selector(NSText.cut(_:))), ("c", #selector(NSText.copy(_:))),
+            ("v", #selector(NSText.paste(_:))), ("a", #selector(NSResponder.selectAll(_:))),
+        ]
+        for (key, selector) in actions {
+            let command = edit?.items.first { $0.keyEquivalent == key }
+            try check(
+                command?.action == selector && command?.target == nil && command?.keyEquivalentModifierMask == .command,
+                "Command-\(key) should send \(selector) to the first responder")
+        }
     }
 
     private static func check(_ expression: Bool, _ context: String) throws {
