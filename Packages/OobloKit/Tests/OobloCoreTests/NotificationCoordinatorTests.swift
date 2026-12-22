@@ -302,3 +302,29 @@ private func eventually(_ condition: () async -> Bool) async throws {
     try await eventually { await coordinator.overview().unread.total == 1 }
     #expect(await coordinator.snapshot().notification(id)?.isUnread == true)
 }
+
+@Test func readTargetsCannotClearANewerVersionOrAReconnectedAccount() async throws {
+    let timeline = TestTimeline()
+    let coordinator = NotificationCoordinator(clock: timeline.clock)
+    let session = ControlledSession("A")
+    await coordinator.register(session)
+    try await eventually { await session.validators.count == 1 }
+    try await session.resolve(.success(try session.snapshot(at: 1)))
+    try await eventually { await coordinator.overview().unread.total == 1 }
+    let id = NotificationID(accountID: session.account.id, remoteID: "shared")
+    let target = try #require(await coordinator.snapshot().readTarget(for: id))
+
+    timeline.advance(by: 10)
+    try await eventually { await session.validators.count == 2 }
+    let queued = Task { await coordinator.markRead([target]) }
+    try await session.resolve(.success(try session.snapshot(at: 2)))
+    let outcome = try #require(await queued.value[id])
+    #expect(throws: MarkReadError.notificationUnavailable) { try outcome.get() }
+    #expect(await session.writes.isEmpty)
+    #expect(await coordinator.overview().unread.total == 1)
+
+    let latest = try #require(await coordinator.snapshot().readTarget(for: id))
+    await coordinator.register(ControlledSession("A"))
+    let stale = try #require(await coordinator.markRead([latest])[id])
+    #expect(throws: MarkReadError.accountUnavailable) { try stale.get() }
+}
