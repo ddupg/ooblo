@@ -1,85 +1,97 @@
 import Foundation
 import OobloCore
-import OobloGitHub
+
+/// A token-based account source registered by the app. Secrets stay in its own credential store.
+struct TokenProvider: Identifiable {
+    let definition: ProviderDefinition
+    let credentials: any CredentialStore
+    let fieldLabel: String
+    let help: (label: String, url: URL)?
+    let authenticate: @MainActor (String) async throws -> any ProviderSession
+    let restore: @MainActor (NotificationAccount, String) throws -> any ProviderSession
+    let connectionProblem: (any Error) -> String
+
+    var id: ProviderID { definition.id }
+}
 
 @Observable @MainActor
 final class AccountSettings {
-    typealias Authenticate = (String) async throws -> any ProviderSession
-    typealias Restore = (NotificationAccount, String) throws -> any ProviderSession
-
     private let coordinator: NotificationCoordinator
-    private let credentials: any CredentialStore
-    private let authenticate: Authenticate
-    private let restoreSession: Restore
-
+    let providers: [TokenProvider]
     private(set) var accounts: [NotificationAccount] = []
     private(set) var isWorking = false
     private(set) var problem: String?
 
-    init(
-        coordinator: NotificationCoordinator,
-        credentials: any CredentialStore,
-        authenticate: @escaping Authenticate = { try await GitHubSession.authenticate(token: $0) },
-        restore: @escaping Restore = { try GitHubSession.restore($0, token: $1) }
-    ) {
+    init(coordinator: NotificationCoordinator, providers: [TokenProvider]) {
+        precondition(Set(providers.map(\.id)).count == providers.count)
         self.coordinator = coordinator
-        self.credentials = credentials
-        self.authenticate = authenticate
-        self.restoreSession = restore
+        self.providers = providers
     }
 
     func restore() async {
         guard !isWorking else { return }
         isWorking = true
         defer { isWorking = false }
-        do {
-            accounts = try await credentials.accounts()
-            for account in accounts {
-                guard !Task.isCancelled else { return }
-                do {
-                    let token = try await credentials.token(for: account.id)
-                    await coordinator.register(try restoreSession(account, token))
-                } catch {
-                    problem = "Some saved credentials could not be loaded. Reconnect the affected account."
+        accounts = []
+        for provider in providers {
+            do {
+                let saved = try await provider.credentials.accounts()
+                for account in saved where account.id.providerID == provider.id {
+                    guard !Task.isCancelled else { return }
+                    accounts.append(account)
+                    do {
+                        let token = try await provider.credentials.token(for: account.id)
+                        let session = try provider.restore(account, token)
+                        guard session.account.id == account.id, session.provider.id == provider.id else {
+                            throw ProviderSessionError.wrongAccount
+                        }
+                        await coordinator.register(session)
+                    } catch {
+                        problem = "Reconnect \(account.name) in \(provider.definition.name)."
+                    }
                 }
+            } catch {
+                problem = "Ooblo could not load \(provider.definition.name) accounts from Keychain."
             }
-        } catch {
-            problem = "Ooblo could not load its saved accounts from Keychain."
         }
     }
 
-    func connect(_ input: String, replacing expected: AccountID?) async -> Bool {
-        guard !isWorking else { return false }
+    func connect(_ input: String, providerID: ProviderID, replacing expected: AccountID?) async -> Bool {
+        guard !isWorking, let provider = providers.first(where: { $0.id == providerID }) else { return false }
         isWorking = true
         problem = nil
         defer { isWorking = false }
         let token = input.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            let session = try await authenticate(token)
+            let session = try await provider.authenticate(token)
             try Task.checkCancellation()
-            if let expected, expected != session.account.id {
-                problem = "This token belongs to a different GitHub account."
+            guard session.account.id.providerID == provider.id, session.provider.id == provider.id,
+                expected == nil || expected == session.account.id
+            else {
+                problem = "This token belongs to a different account."
                 return false
             }
-            try await credentials.save(token, for: session.account)
+            try await provider.credentials.save(token, for: session.account)
             accounts.removeAll { $0.id == session.account.id }
             accounts.append(session.account)
             await coordinator.register(session)
             return true
         } catch {
-            problem = connectionProblem(error)
+            problem =
+                error is CredentialError
+                ? "Ooblo could not save these credentials to Keychain." : provider.connectionProblem(error)
             return false
         }
     }
 
     @discardableResult
     func disconnect(_ account: AccountID) async -> Bool {
-        guard !isWorking else { return false }
+        guard !isWorking, let provider = providers.first(where: { $0.id == account.providerID }) else { return false }
         isWorking = true
         problem = nil
         defer { isWorking = false }
         do {
-            try await credentials.remove(account)
+            try await provider.credentials.remove(account)
             await coordinator.removeAccount(account)
             accounts.removeAll { $0.id == account }
             return true
@@ -95,20 +107,5 @@ final class AccountSettings {
 
     func syncOverview() async -> SyncOverview {
         await coordinator.overview()
-    }
-
-    private func connectionProblem(_ error: any Error) -> String {
-        switch error {
-        case GitHubError.missingNotificationsScope:
-            "Use a classic GitHub token with the notifications scope."
-        case ProviderSessionError.authenticationRequired:
-            "GitHub rejected this token. Check that it is valid and current."
-        case ProviderSessionError.rateLimited:
-            "GitHub has limited requests. Try again after the rate limit resets."
-        case is CredentialError:
-            "Ooblo could not save these credentials to Keychain."
-        default:
-            "Ooblo could not connect to GitHub. Check the connection and try again."
-        }
     }
 }
