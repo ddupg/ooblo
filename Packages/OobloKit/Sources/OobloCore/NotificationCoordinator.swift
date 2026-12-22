@@ -2,7 +2,7 @@ import Foundation
 
 /// Owns the live store and schedules all accounts on one monotonic timer.
 public actor NotificationCoordinator {
-    public typealias ActivityHandler = @Sendable (NotificationAccount, [InboxNotification]) -> Void
+    public typealias ActivityHandler = @Sendable (NotificationAccount, [InboxNotification]) async -> Void
 
     private typealias ReadJob = Task<NotificationActionResults, Never>
 
@@ -13,7 +13,7 @@ public actor NotificationCoordinator {
 
     private let clock: PollingClock
     private let maxConcurrentSyncs: Int
-    private let onActivity: ActivityHandler
+    private var deliveries: ActivityDelivery
     private var isOnline: Bool
     private var store = NotificationStore()
     private var connections: [AccountID: Connection] = [:]
@@ -39,11 +39,12 @@ public actor NotificationCoordinator {
         self.clock = clock
         self.isOnline = initiallyOnline
         self.maxConcurrentSyncs = maxConcurrentSyncs
-        self.onActivity = onActivity
+        self.deliveries = ActivityDelivery(handler: onActivity)
     }
 
     deinit {
         timer?.task.cancel()
+        deliveries.cancelAll()
         for sync in activeSyncs.values { sync.cancel() }
         for write in activeWrites.values { write.task.cancel() }
         for subscriber in subscribers.values { subscriber.finish() }
@@ -53,6 +54,7 @@ public actor NotificationCoordinator {
         let id = session.account.id
         let previous = connections[id]
         if let previous {
+            deliveries.cancel(id)
             activeSyncs[previous.registration]?.cancel()
             activeWrites[previous.registration]?.task.cancel()
         }
@@ -71,6 +73,7 @@ public actor NotificationCoordinator {
 
     public func removeAccount(_ id: AccountID) {
         guard let connection = connections.removeValue(forKey: id) else { return }
+        deliveries.cancel(id)
         activeSyncs[connection.registration]?.cancel()
         activeWrites[connection.registration]?.task.cancel()
         manualRefresh.remove(id)
@@ -254,7 +257,7 @@ public actor NotificationCoordinator {
             mentionSequence &+= 1
         }
         publish()
-        if !activity.isEmpty { onActivity(connection.session.account, activity) }
+        if !activity.isEmpty { deliveries.enqueue(connection.session.account, activity) }
     }
 }
 extension NotificationCoordinator {

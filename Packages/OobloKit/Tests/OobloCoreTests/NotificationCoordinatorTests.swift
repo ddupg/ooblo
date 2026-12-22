@@ -95,6 +95,33 @@ private func eventually(_ condition: () async -> Bool) async throws {
     #expect(await coordinator.overview().mentionSequence == 0)
 }
 
+@Test func disconnectCancelsPendingActivityDelivery() async throws {
+    let timeline = TestTimeline()
+    let (events, continuation) = AsyncStream<String>.makeStream()
+    var iterator = events.makeAsyncIterator()
+    let coordinator = NotificationCoordinator(clock: timeline.clock) { _, _ in
+        continuation.yield("started")
+        do {
+            try await Task.sleep(for: .seconds(2))
+            continuation.yield("delivered")
+        } catch {
+            continuation.yield("cancelled")
+        }
+    }
+    let session = ControlledSession("A")
+    await coordinator.register(session)
+    try await eventually { await session.validators.count == 1 }
+    try await session.resolve(.success(try session.snapshot(at: 1)))
+    try await eventually { await coordinator.overview().unread.total == 1 }
+    timeline.advance(by: 10)
+    try await eventually { await session.validators.count == 2 }
+    try await session.resolve(.success(try session.snapshot(at: 2)))
+    #expect(await iterator.next() == "started")
+    await coordinator.removeAccount(session.account.id)
+    #expect(await iterator.next() == "cancelled")
+    continuation.finish()
+}
+
 @Test func coalescesRefreshAndRespectsPollingAfterWakeAndReconnect() async throws {
     let timeline = TestTimeline()
     let coordinator = NotificationCoordinator(clock: timeline.clock, initiallyOnline: false)

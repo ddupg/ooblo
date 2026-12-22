@@ -21,10 +21,11 @@ final class SystemNotifications {
     }
 
     func deliver(for account: NotificationAccount, activity: [InboxNotification]) async {
-        guard isEnabled, let newest = activity.first else { return }
+        guard !Task.isCancelled, isEnabled, let newest = activity.first else { return }
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
-        guard isEnabled, settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+        guard !Task.isCancelled, isEnabled,
+            settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
         else {
             return
         }
@@ -34,6 +35,11 @@ final class SystemNotifications {
         if activity.count > 1 { content.body = newest.title }
         content.sound = .default
         content.threadIdentifier = "\(account.id.providerID.rawValue):\(account.id.stableID)"
-        try? await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        let id = UUID().uuidString
+        try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+        if Task.isCancelled || !isEnabled {
+            center.removePendingNotificationRequests(withIdentifiers: [id])
+            center.removeDeliveredNotifications(withIdentifiers: [id])
+        }
     }
 }
