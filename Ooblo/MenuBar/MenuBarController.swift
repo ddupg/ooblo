@@ -123,7 +123,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
 
     #if OOBLO_BENCHMARK
         func openBenchmarkPopover() -> Bool {
-            if popover == nil { togglePopover() }
+            showPopover()
             return popover?.isShown == true
         }
     #endif
@@ -144,7 +144,13 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             popover.performClose(nil)
             return
         }
-        guard let makeContent, let button = statusItem.button, let window = button.window else { return }
+        showPopover()
+    }
+
+    func showPopover() {
+        guard popover == nil, let makeContent, let button = statusItem.button, let window = button.window else {
+            return
+        }
         let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
         let center = NSPoint(x: anchor.midX, y: anchor.midY)
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? window.screen else {
@@ -156,6 +162,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         let fittingSize = content.view.fittingSize
         let panel = NSPopover()
         panel.behavior = .transient
+        panel.animates = false
         panel.contentViewController = content
         // Anchor the window with the final content size before SwiftUI lays out the hosting view.
         panel.contentSize = NSSize(
@@ -165,6 +172,9 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         guard panel.isShown else { return }
         popover = panel
+        // A status item can present a visible but inactive popover over another app.
+        NSApp.activate()
+        content.view.window?.makeKey()
         observeDismissal(of: panel)
     }
 
@@ -177,7 +187,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     }
 
     private func observeDismissal(of panel: NSPopover) {
-        // A status item can open while another app stays active, so activation alone misses clicks in that app.
+        // An outside click can dismiss the popover without activating another app.
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         ) { [weak panel] _ in

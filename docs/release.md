@@ -19,9 +19,13 @@ Use a clean checkout with Xcode 27.3 and run the checks before packaging.
 ```
 
 The script builds a universal Release app and creates a ZIP, a SHA-256 file, a
-build record, and two Casks under a new directory in `.build/Release`. The Cask
-under `local` uses the local candidate. The Cask under `distribution` points to
-the corresponding versioned GitHub release asset.
+build record, and local Cask under a new directory in `.build/Release`. The local
+Cask uses the candidate on this machine. The script checks the checksum,
+architectures and signature of a fresh extraction in `verified`.
+
+Only a notarized archive that passes ticket validation and Gatekeeper assessment
+gets a `distribution` Cask template. The template references the planned GitHub
+release asset. Generating it does not publish a release or installable tap.
 
 The default build uses an ad hoc signature for local verification. To build a
 distribution candidate, provide a **Developer ID Application** identity and a
@@ -57,7 +61,7 @@ ticket to the app, and computes the checksum from the resulting archive.
   then verify that the uploaded asset matches the Cask's checksum. Repeat the
   direct and Homebrew install on a clean Mac account with the distribution asset.
 
-## Verification record
+## Historical verification record
 
 The 0.1.0 build 1 candidate was built from clean source
 `2bce99cd4ef0550d651d69667a91cc75d1376c40` with Xcode 26.3 on macOS 15.7.1

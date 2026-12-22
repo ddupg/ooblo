@@ -12,6 +12,12 @@ struct InboxView: View {
     @State private var reading = InboxReadState()
     @State private var isConfirming = false
 
+    #if OOBLO_BENCHMARK
+        var snapshotRendered: (() -> Void)?
+    #endif
+
+    @State private var alertUnavailable = false
+    private let navigation: InboxNavigation?
     private let size: CGSize
     private let inboxPreferences: InboxPreferences?
     private let updates: (() async -> AsyncStream<InboxData>)?
@@ -22,6 +28,7 @@ struct InboxView: View {
 
     init(
         size: CGSize,
+        navigation: InboxNavigation? = nil,
         data: InboxData = InboxData(store: NotificationStore()),
         inboxPreferences: InboxPreferences? = nil,
         updates: (() async -> AsyncStream<InboxData>)? = nil,
@@ -31,6 +38,7 @@ struct InboxView: View {
         resolveLink: ((NotificationID) async throws -> URL)? = nil
     ) {
         self.size = size
+        self.navigation = navigation
         _data = State(initialValue: data)
         self.inboxPreferences = inboxPreferences
         self.updates = updates
@@ -57,6 +65,12 @@ struct InboxView: View {
         let receiveRead: ((Set<ReadTarget>) -> Void)? = markRead == nil ? nil : { submitRead($0) }
         return VStack(spacing: 10) {
             toolbar(accounts: accounts, presentation: presentation)
+            if alertUnavailable {
+                HStack {
+                    Text("Couldn’t open this notification. Check the inbox for updates.").font(.caption)
+                    Button("Dismiss") { alertUnavailable = false }.buttonStyle(.plain)
+                }
+            }
             if !accounts.isEmpty {
                 filters(summary: store.unreadSummary(in: scope))
             }
@@ -85,7 +99,9 @@ struct InboxView: View {
             }
         }
         .padding(12)
+        .onChange(of: navigation?.request, initial: true) { applyNavigation() }
         .frame(width: size.width, height: size.height)
+        .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: scope) { reading.cancelSelection() }
         .onChange(of: filter) { reading.cancelSelection() }
         .confirmationDialog("Mark notifications as read?", isPresented: $isConfirming, titleVisibility: .visible) {
@@ -94,6 +110,11 @@ struct InboxView: View {
         } message: {
             Text("\(reading.confirmation.count) notifications in this group and filter")
         }
+        #if OOBLO_BENCHMARK
+            .onChange(of: data.sync != nil) { _, ready in
+                if ready { snapshotRendered?() }
+            }
+        #endif
         .task {
             guard let updates else { return }
             for await value in await updates() {
@@ -128,8 +149,22 @@ struct InboxView: View {
         .frame(minHeight: 24)
     }
 
+    private func applyNavigation() {
+        guard data.sync != nil, let request = navigation?.request else { return }
+        navigation?.request = nil
+        let account = request.account.flatMap { store.account($0) }
+        scope = account.map { .account($0.id) } ?? .all
+        filter = .all
+        grouping = .default
+        collapsed.removeAll()
+        reading.cancelSelection()
+        isConfirming = false
+        alertUnavailable = request.unavailable || account == nil
+    }
+
     private func update(_ value: InboxData) {
         data = value
+        applyNavigation()
         switch scope {
         case .provider(let id) where store.provider(id) == nil:
             scope = .all
@@ -152,7 +187,7 @@ struct InboxView: View {
 
 extension InboxView {
     private var accountNames: [AccountID: String] {
-        Dictionary(uniqueKeysWithValues: store.accounts.map { ($0.id, $0.name) })
+        Dictionary(uniqueKeysWithValues: store.accounts.map { ($0.id, store.displayName(for: $0.id) ?? $0.name) })
     }
 
     private func eligibleReadIDs(_ ids: Set<ReadTarget>) -> Set<ReadTarget> {
@@ -230,7 +265,7 @@ extension InboxView {
                 Section(name) {
                     if providers.count > 1 { scopeButton(name, target: .provider(provider)) }
                     ForEach(accounts.filter { $0.id.providerID == provider }) { account in
-                        scopeButton(account.name, target: .account(account.id))
+                        scopeButton(store.displayName(for: account.id) ?? account.name, target: .account(account.id))
                     }
                 }
             }
@@ -265,7 +300,7 @@ extension InboxView {
         switch scope {
         case .all: "All accounts"
         case .provider(let id): store.provider(id)?.name ?? "All accounts"
-        case .account(let id): store.account(id)?.name ?? "All accounts"
+        case .account(let id): store.displayName(for: id) ?? "All accounts"
         }
     }
 

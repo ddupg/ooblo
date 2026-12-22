@@ -1,6 +1,5 @@
 import AppKit
 import OobloCore
-import OobloGitHub
 import SwiftUI
 
 @MainActor
@@ -9,6 +8,8 @@ final class AppContainer: NSObject, NSWindowDelegate {
     private let settings: AccountSettings
     private let inboxPreferences = InboxPreferences()
     private let notifications: SystemNotifications
+    private let navigation = InboxNavigation()
+    private var alertTask: Task<Void, Never>?
     private var menuBar: MenuBarController?
     private var events: SystemSyncEvents?
     private var overviewTask: Task<Void, Never>?
@@ -20,12 +21,9 @@ final class AppContainer: NSObject, NSWindowDelegate {
         let notifications = SystemNotifications()
         self.notifications = notifications
         coordinator = NotificationCoordinator(initiallyOnline: false) { account, activity in
-            Task { await notifications.deliver(for: account, activity: activity) }
+            await notifications.deliver(for: account, activity: activity)
         }
-        settings = AccountSettings(
-            coordinator: coordinator,
-            credentials: KeychainCredentials(
-                service: "io.github.ddupg.Ooblo.github", providerID: GitHubSession.definition.id))
+        settings = AccountSettings(coordinator: coordinator, providers: [.github])
         super.init()
     }
 
@@ -40,10 +38,44 @@ final class AppContainer: NSObject, NSWindowDelegate {
                 await updateMenuBar(await coordinator.overview())
             }
         }
-        restoreTask = Task { [settings] in await settings.restore() }
+        restoreTask = Task { [settings, coordinator, inboxPreferences] in
+            await coordinator.setReadVisibility(inboxPreferences.readVisibility)
+            await settings.restore()
+        }
+    }
+
+    func openAlert(_ payload: Data) {
+        alertTask?.cancel()
+        alertTask = Task { [weak self, restoreTask, coordinator] in
+            await restoreTask?.value
+            guard !Task.isCancelled, let self else { return }
+            let alert = try? JSONDecoder().decode(NotificationAlert.self, from: payload)
+            let destination: NotificationAlert.Destination
+            if let alert {
+                destination = await coordinator.destination(for: alert)
+            } else {
+                destination = .unavailable(nil)
+            }
+            guard !Task.isCancelled else { return }
+            switch destination {
+            case .open(let url, let target):
+                if NSWorkspace.shared.open(url) {
+                    if let target { _ = await coordinator.markRead([target]) }
+                    return
+                }
+                navigation.show(alert?.accountID, unavailable: true)
+            case .inbox(let id):
+                navigation.show(id, unavailable: false)
+            case .unavailable(let id):
+                navigation.show(id, unavailable: true)
+            }
+            menuBar?.showPopover()
+        }
     }
 
     func stop() {
+        alertTask?.cancel()
+        alertTask = nil
         overviewTask?.cancel()
         overviewTask = nil
         restoreTask?.cancel()
@@ -75,6 +107,7 @@ final class AppContainer: NSObject, NSWindowDelegate {
     private func makeInbox(size: NSSize) -> InboxView {
         InboxView(
             size: size,
+            navigation: navigation,
             inboxPreferences: inboxPreferences,
             updates: { [coordinator] in await InboxData.updates(from: coordinator) },
             refresh: { [weak self, coordinator] scope in
@@ -92,7 +125,7 @@ final class AppContainer: NSObject, NSWindowDelegate {
             let controller = NSHostingController(
                 rootView: SettingsView(
                     settings: settings, notifications: notifications,
-                    inboxPreferences: inboxPreferences, providers: [GitHubSession.definition]))
+                    inboxPreferences: inboxPreferences))
             let window = NSWindow(contentViewController: controller)
             window.title = "Ooblo Settings"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]

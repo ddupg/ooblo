@@ -73,6 +73,9 @@ public protocol ProviderSession: Sendable {
     /// Return a complete account snapshot or unchanged. A failed page fails the sync.
     func sync(validator: String?) async throws -> NotificationSyncResult
 
+    /// A provider may omit read items when the account only displays unread notifications.
+    func sync(validator: String?, includingRead: Bool) async throws -> NotificationSyncResult
+
     /// Resolve a link for this account. Reject foreign IDs before making a request.
     func resolveLink(_ endpoint: URL, for id: NotificationID) async throws -> URL
 
@@ -81,6 +84,10 @@ public protocol ProviderSession: Sendable {
 }
 
 extension ProviderSession {
+    public func sync(validator: String?, includingRead: Bool) async throws -> NotificationSyncResult {
+        try await sync(validator: validator)
+    }
+
     public func resolveLink(_ endpoint: URL, for id: NotificationID) async throws -> URL {
         throw ProviderSessionError.unsupportedOperation
     }

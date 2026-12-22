@@ -4,43 +4,6 @@ import Testing
 
 @testable import OobloGitHub
 
-private actor HTTPStub {
-    struct Reply: Sendable {
-        let status: Int
-        var headers: [String: String] = [:]
-        var body = ""
-    }
-
-    private var replies: [Reply]
-    private(set) var requests: [URLRequest] = []
-
-    init(_ replies: [Reply]) {
-        self.replies = replies
-    }
-
-    nonisolated var transport: GitHubClient.Transport {
-        { try await self.send($0) }
-    }
-
-    private func send(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
-        requests.append(request)
-        let reply = try #require(replies.first)
-        replies.removeFirst()
-        let url = try #require(request.url)
-        return (
-            Data(reply.body.utf8),
-            try #require(
-                HTTPURLResponse(
-                    url: url, statusCode: reply.status, httpVersion: nil,
-                    headerFields: reply.headers))
-        )
-    }
-}
-
-private func user(_ id: Int = 10, login: String = "octocat", scopes: String = "notifications") -> HTTPStub.Reply {
-    HTTPStub.Reply(status: 200, headers: ["X-OAuth-Scopes": scopes], body: #"{"id":\#(id),"login":"\#(login)"}"#)
-}
-
 private func item(
     id: String, name: String, reason: String, updated: Int, isPull: Bool, unread: Bool = true
 ) -> String {
@@ -68,6 +31,16 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
     }
 }
 
+#if DEBUG
+    private func expectPoll(_ session: GitHubSession, status: Int, pages: Int, bytes: Int) async {
+        let metrics = await session.pollMetrics
+        #expect(metrics.status == status)
+        #expect(metrics.pages == pages)
+        #expect(metrics.bytes == bytes)
+        #expect(!metrics.followsWrite)
+    }
+#endif
+
 @Test func appliesAllPagesAndRetainsSnapshotOn304() async throws {
     let pull = item(id: "11", name: "renamed", reason: "team_mention", updated: 55, isPull: true)
     let issue = item(id: "12", name: "old", reason: "review_requested", updated: 51, isPull: false, unread: false)
@@ -84,6 +57,9 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
     var store = NotificationStore()
     let registration = store.register(session.account, provider: session.provider)
     let snapshot = try await session.sync(validator: "previous")
+    #if DEBUG
+        await expectPoll(session, status: 200, pages: 2, bytes: "[\(pull)][\(issue),\(pull)]".utf8.count)
+    #endif
     let applied = store.apply(snapshot, to: registration)
     #expect(applied)
     #expect(snapshot.validator == lastModified)
@@ -102,6 +78,9 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
     #expect(store.unreadSummary().total == 1)
 
     let unchanged = try await session.sync(validator: snapshot.validator)
+    #if DEBUG
+        await expectPoll(session, status: 304, pages: 1, bytes: 0)
+    #endif
     let reused = store.apply(unchanged, to: registration)
     #expect(reused)
     #expect(store.unreadSummary().total == 1)
@@ -199,25 +178,52 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
 
 @Test func distinguishesAuthenticationRateLimitAndPermissionErrors() async throws {
     let fixture = HTTPStub([
-        user(),
-        .init(status: 401),
-        .init(status: 403, headers: ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "2000000000"]),
-        .init(status: 403, body: #"{"message":"You have exceeded a secondary rate limit."}"#),
-        .init(status: 403),
+        user(), .init(status: 401),
+        user(), .init(status: 403, headers: ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "2000000000"]),
+        user(), .init(status: 403, body: #"{"message":"You have exceeded a secondary rate limit."}"#),
+        user(), .init(status: 403),
+    ])
+    func sync() async throws {
+        let session = try await GitHubSession.authenticate(token: "test-token", transport: fixture.transport)
+        _ = try await session.sync(validator: nil)
+    }
+    await #expect(throws: ProviderSessionError.authenticationRequired) { try await sync() }
+    await #expect(throws: ProviderSessionError.rateLimited(retryAt: Date(timeIntervalSince1970: 2_000_000_000))) {
+        try await sync()
+    }
+    await #expect(throws: ProviderSessionError.rateLimited(retryAt: nil)) { try await sync() }
+    await #expect(throws: GitHubError.httpStatus(403)) { try await sync() }
+}
+
+@Test(arguments: [true, false])
+func throttlingIsSharedAcrossLinkLookupsAndWrites(lookupFirst: Bool) async throws {
+    let release = """
+        [{"id":"11","reason":"subscribed","unread":true,"updated_at":"2026-01-02T03:04:55Z",
+          "repository":{"id":42,"full_name":"demo/shared"},
+          "subject":{"title":"v1","type":"Release","url":"https://api.github.com/repos/demo/shared/releases/42"}}]
+        """
+    let fixture = HTTPStub([
+        user(), .init(status: 200, body: release), .init(status: 429, headers: ["Retry-After": "3600"]),
     ])
     let session = try await GitHubSession.authenticate(token: "test-token", transport: fixture.transport)
-    await #expect(throws: ProviderSessionError.authenticationRequired) {
-        try await session.sync(validator: nil)
+    let id = NotificationID(accountID: session.account.id, remoteID: "11")
+    let coordinator = NotificationCoordinator()
+    await coordinator.register(session)
+    try await waitForInbox { await coordinator.overview().unread.total == 1 }
+    func lookup() async throws {
+        _ = try await coordinator.resolveLink(for: id)
     }
-    await #expect(throws: ProviderSessionError.rateLimited(retryAt: Date(timeIntervalSince1970: 2_000_000_000))) {
-        try await session.sync(validator: nil)
+    func write() async throws {
+        try #require(await coordinator.markRead([id])[id]).get()
     }
+    await #expect(throws: ProviderSessionError.self) {
+        if lookupFirst { try await lookup() } else { try await write() }
+    }
+    #expect(await coordinator.overview().accounts[session.account.id] == .retrying)
     await #expect(throws: ProviderSessionError.rateLimited(retryAt: nil)) {
-        try await session.sync(validator: nil)
+        if lookupFirst { try await write() } else { try await lookup() }
     }
-    await #expect(throws: GitHubError.httpStatus(403)) {
-        try await session.sync(validator: nil)
-    }
+    #expect(await fixture.requests.count == 3)
 }
 
 @Test func writesOnlyExactThreadsWithTheirOwnAccountCredentials() async throws {
@@ -351,4 +357,29 @@ private func waitForInbox(_ ready: () async -> Bool) async throws {
         try #require(ContinuousClock.now < deadline)
         try await Task.sleep(for: .milliseconds(10))
     }
+}
+
+@Test func changingReadScopeDiscardsOnlyTheAffectedValidator() async throws {
+    let headers = ["X-Poll-Interval": "1", "Last-Modified": lastModified]
+    let fixture = HTTPStub([
+        user(), .init(status: 200, headers: headers, body: "[]"),
+        .init(status: 200, headers: headers, body: "[]"),
+    ])
+    let session = try await GitHubSession.authenticate(token: "test", transport: fixture.transport)
+    let coordinator = NotificationCoordinator()
+    var visibility = InboxReadVisibility()
+    await coordinator.setReadVisibility(visibility)
+    await coordinator.register(session)
+    try await waitForInbox {
+        if case .current = await coordinator.overview().accounts[session.account.id] { return true }
+        return false
+    }
+    visibility.showReadByAccount[session.account.id] = true
+    await coordinator.setReadVisibility(visibility)
+    try await waitForInbox { await fixture.requests.count >= 3 }
+    await coordinator.removeAccount(session.account.id)
+    let requests = await fixture.requests
+    #expect(requests[1].url?.query?.contains("all=false") == true)
+    #expect(requests[2].url?.query?.contains("all=true") == true)
+    #expect(requests[2].value(forHTTPHeaderField: "If-Modified-Since") == nil)
 }

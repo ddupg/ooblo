@@ -77,7 +77,8 @@ struct InboxRows: View {
                             .frame(width: 18, height: 18)
                             .background(Color.accentColor.opacity(0.18), in: Circle())
                             .accessibilityHidden(true)
-                        Text(account.name).lineLimit(1).foregroundStyle(.secondary)
+                        Text(store.displayName(for: account.id) ?? account.name).lineLimit(1).foregroundStyle(
+                            .secondary)
                     }
                     Text(group.unreadCount.formatted()).monospacedDigit().foregroundStyle(.secondary)
                         .accessibilityLabel("\(group.unreadCount) unread")
@@ -113,7 +114,7 @@ struct InboxRows: View {
     private func groupTitle(_ group: NotificationGroup) -> String {
         if let title = group.descriptor?.title { return title }
         switch group.id {
-        case .account(let id): return store.account(id)?.name ?? "Account"
+        case .account(let id): return store.displayName(for: id) ?? "Account"
         case .provider(let id): return store.provider(id)?.name ?? "Source"
         default: return "Ungrouped"
         }
@@ -216,10 +217,7 @@ struct InboxRows: View {
                 Circle().fill(item.isUnread ? Color.orange : .clear).frame(width: 6, height: 6)
                     .accessibilityLabel(item.isUnread ? "Unread" : "Read")
             }
-            Image(systemName: item.symbolName ?? "bell")
-                .foregroundStyle(item.reason == .reviewRequested ? Color.green : Color.purple)
-                .frame(width: 16)
-                .accessibilityHidden(true)
+            subjectIcon(item.icon)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).font(.system(size: 13, weight: item.isUnread ? .semibold : .regular))
                     .lineLimit(1)
@@ -243,6 +241,25 @@ struct InboxRows: View {
 }
 
 extension InboxRows {
+    private func subjectIcon(_ icon: NotificationIcon?) -> some View {
+        let image: Image =
+            switch icon?.source {
+            case .asset(let name, let bundle): Image(name, bundle: bundle)
+            case .system(let name): Image(systemName: name)
+            case nil: Image(systemName: "bell")
+            }
+        let label = icon?.label ?? "Notification"
+        return
+            image
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 16, height: 16)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(label)
+            .help(label)
+    }
+
     private func rowTime(_ updatedAt: Date) -> some View {
         let fullTime = updatedAt.formatted(.relative(presentation: .numeric, unitsStyle: .wide).locale(locale))
         let elapsed = Duration.seconds(max(0, Date.now.timeIntervalSince(updatedAt)))
@@ -269,7 +286,7 @@ extension InboxRows {
         case .reviewRequested: reason = "Review requested"
         case .other(let label): reason = label.replacingOccurrences(of: "_", with: " ").capitalized
         }
-        let account = showAccount ? store.account(item.id.accountID)?.name : nil
+        let account = showAccount ? store.displayName(for: item.id.accountID) : nil
         let destination: String? = if case .inbox = item.link, !reading.isSelecting { "Open in inbox" } else { nil }
         return [item.reference, destination, reason, account].compactMap { $0 }.joined(separator: " · ")
     }

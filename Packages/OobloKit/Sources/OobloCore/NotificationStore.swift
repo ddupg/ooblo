@@ -34,6 +34,19 @@ public struct NotificationStore: Sendable {
         accountsByID[id]?.account
     }
 
+    /// Include the source only when it is needed to tell accounts apart.
+    public func displayName(for id: AccountID) -> String? {
+        guard let account = account(id) else { return nil }
+        let matches = accountsByID.values.lazy.map(\.account).filter { $0.name == account.name && $0.id != id }
+        guard !matches.isEmpty else { return account.name }
+        let source = provider(id.providerID)?.name ?? id.providerID.rawValue
+        let label = "\(account.name) · \(source)"
+        if matches.contains(where: { $0.id.providerID == id.providerID }) {
+            return "\(label) · \(id.stableID)"
+        }
+        return label
+    }
+
     public func notification(_ id: NotificationID) -> InboxNotification? {
         accountsByID[id.accountID]?.snapshot?.notifications[id]
     }

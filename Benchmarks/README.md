@@ -1,7 +1,7 @@
 # Ooblo performance baseline
 
 Run from the repository root in a logged-in macOS desktop session. Use Xcode
-26.3 and the Python 3 provided by the developer tools. The benchmark uses local
+27.3 and the Python 3 provided by the developer tools. The benchmark uses local
 tools and synthetic data, so it can run offline without GitHub credentials.
 
 ```sh
@@ -55,7 +55,7 @@ The sampler reads these counters from outside the app using Darwin's
 Run `/usr/bin/python3 -B Benchmarks/test_sampler.py` to verify the CPU time
 conversion independently.
 
-The [baseline JSON](baseline.json) records the hardware, OS, build identity,
+The original Xcode 26.3 results are historical. The [baseline JSON](baseline.json) records the hardware, OS, build identity,
 warmup and actual sampling durations, fixture checksums, and results for all
 four workloads. Use the same metrics for future measurements of the first panel
 opening, idle time after closing, repeated opening and closing, and normal polling.
@@ -107,6 +107,13 @@ caffeinate -i /usr/bin/python3 -B Benchmarks/run.py --inbox \
     --warmup 5 --seconds 125 --output .build/Benchmarks/inbox.json
 ```
 
+The menu bar stays subscribed throughout the run. Each panel starts empty and
+uses an isolated, unread-only preference. First open includes receiving a snapshot
+and laying out its content or empty state. The timing ends after the window display
+request and does not measure a physical click or a display refresh. Each close
+waits for the panel subscription to disappear while the menu bar remains active.
+Older results used a preloaded snapshot with read items included.
+
 The integrated benchmark loads the same deterministic fixtures through
 in-memory provider sessions and uses the real menu bar and inbox panel. It
 measures idle before and after the first open, then opens and closes the popover
@@ -119,3 +126,15 @@ Use `--scenario 100 --cycles 200 --seconds 15` to examine a longer series of
 open and close cycles with short idle windows. The 125-second command
 above captures at least two normal fixture polling periods in each idle window
 for each configured account.
+
+## GitHub sync diagnostics
+
+For real pagination costs, run a Debug build and filter the local Console
+by subsystem `io.github.ddupg.Ooblo` and category `GitHubSync` with debug
+messages visible. Each poll reports a random session ID, read scope,
+whether a write was attempted since the last completed poll, completion,
+the first accepted HTTP status (zero if none), accepted response count,
+decoded body bytes and elapsed time. Counts include a 304 response. They
+exclude authentication requests, failed responses and HTTP overhead.
+No tokens, account IDs, URLs or notification content are logged. Release
+builds omit these diagnostics.

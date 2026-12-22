@@ -5,7 +5,6 @@ struct SettingsView: View {
     let settings: AccountSettings
     let notifications: SystemNotifications
     let inboxPreferences: InboxPreferences
-    let providers: [ProviderDefinition]
 
     @State private var accounts: [AccountID: AccountSyncState] = [:]
     @State private var token = ""
@@ -15,8 +14,15 @@ struct SettingsView: View {
     @State private var permissionMessage: String?
 
     private enum CredentialEditor: Equatable {
-        case add
+        case add(ProviderID)
         case reconnect(AccountID)
+
+        var providerID: ProviderID {
+            switch self {
+            case .add(let id): id
+            case .reconnect(let account): account.providerID
+            }
+        }
 
         var account: AccountID? {
             if case .reconnect(let id) = self { return id }
@@ -27,34 +33,10 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var preferences = notifications
         return Form {
-            Section("GitHub accounts") {
-                ForEach(sortedAccounts) { account in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(account.name).fontWeight(.medium)
-                            Text(accountStatus(accounts[account.id]))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Reconnect…") { openEditor(.reconnect(account.id)) }
-                        Button("Disconnect…", role: .destructive) {
-                            removal = account
-                            confirmsRemoval = true
-                        }
-                    }
-                }
-                if let editor {
-                    credentialForm(editor)
-                } else {
-                    Button("Add GitHub account…", systemImage: "plus") { openEditor(.add) }
-                }
-                if let problem = settings.problem {
-                    Text(problem).foregroundStyle(.red)
-                }
-            }
-            .disabled(settings.isWorking)
+            ForEach(settings.providers) { provider in accountSection(provider) }
+            if let problem = settings.problem { Text(problem).foregroundStyle(.red) }
 
-            ForEach(providers.filter(\.supportsReadStatus)) { provider in
+            ForEach(settings.providers.map(\.definition).filter(\.supportsReadStatus)) { provider in
                 inboxSection(for: provider)
             }
 
@@ -70,6 +52,9 @@ struct SettingsView: View {
                 .keyboardShortcut("q")
         }
         .formStyle(.grouped)
+        .onChange(of: inboxPreferences.readVisibility) { _, value in
+            Task { await settings.setReadVisibility(value) }
+        }
         .frame(minWidth: 490, minHeight: 350)
         .task {
             for await _ in await settings.updates() {
@@ -77,7 +62,7 @@ struct SettingsView: View {
             }
         }
         .confirmationDialog(
-            "Disconnect GitHub account?",
+            "Disconnect account?",
             isPresented: $confirmsRemoval,
             titleVisibility: .visible,
             presenting: removal
@@ -92,6 +77,34 @@ struct SettingsView: View {
         } message: { account in
             Text("Ooblo will remove the saved token and notifications for \(account.name).")
         }
+    }
+
+    private func accountSection(_ provider: TokenProvider) -> some View {
+        Section("\(provider.definition.name) accounts") {
+            ForEach(sortedAccounts.filter { $0.id.providerID == provider.id }) { account in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(account.name).fontWeight(.medium)
+                        Text(accountStatus(accounts[account.id]))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Reconnect…") { openEditor(.reconnect(account.id)) }
+                    Button("Disconnect…", role: .destructive) {
+                        removal = account
+                        confirmsRemoval = true
+                    }
+                }
+            }
+            if let editor, editor.providerID == provider.id {
+                credentialForm(editor, provider: provider)
+            } else {
+                Button("Add \(provider.definition.name) account…", systemImage: "plus") {
+                    openEditor(.add(provider.id))
+                }
+            }
+        }
+        .disabled(settings.isWorking)
     }
 
     private var sortedAccounts: [NotificationAccount] {
@@ -109,6 +122,8 @@ struct SettingsView: View {
                 Text("Unread only").tag(false)
                 Text("Read and unread").tag(true)
             }
+            Text("Changes to read history take effect at the next allowed sync.")
+                .font(.caption).foregroundStyle(.secondary)
             ForEach(sortedAccounts.filter { $0.id.providerID == provider.id }) { account in
                 Picker(
                     account.name,
@@ -129,13 +144,11 @@ struct SettingsView: View {
         self.editor = editor
     }
 
-    private func credentialForm(_ editor: CredentialEditor) -> some View {
+    private func credentialForm(_ editor: CredentialEditor, provider: TokenProvider) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            SecureField("Classic personal access token", text: $token)
+            SecureField(provider.fieldLabel, text: $token)
                 .textFieldStyle(.roundedBorder)
-            Link(
-                "Create a GitHub token with the notifications scope",
-                destination: URL(string: "https://github.com/settings/tokens/new?scopes=notifications")!)
+            if let help = provider.help { Link(help.label, destination: help.url) }
             HStack {
                 Button("Cancel") {
                     token = ""
@@ -145,7 +158,7 @@ struct SettingsView: View {
                     let submitted = token
                     token = ""
                     Task {
-                        if await settings.connect(submitted, replacing: editor.account) {
+                        if await settings.connect(submitted, providerID: provider.id, replacing: editor.account) {
                             self.editor = nil
                         }
                     }

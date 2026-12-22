@@ -2,19 +2,7 @@ import Foundation
 
 /// Owns the live store and schedules all accounts on one monotonic timer.
 public actor NotificationCoordinator {
-    public typealias ActivityHandler = @Sendable (NotificationAccount, [InboxNotification]) -> Void
-
-    private struct Connection {
-        let session: any ProviderSession
-        let registration: NotificationStore.Registration
-        var validator: String?
-        var interval = Duration.seconds(60)
-        var nextPoll: Duration
-        var state: AccountSyncState = .waiting
-        var failures = 0
-        var resumeWritesAfter: Duration?
-        var watermark: ActivityWatermark?
-    }
+    public typealias ActivityHandler = @Sendable (NotificationAccount, [InboxNotification]) async -> Void
 
     private typealias ReadJob = Task<NotificationActionResults, Never>
 
@@ -25,7 +13,7 @@ public actor NotificationCoordinator {
 
     private let clock: PollingClock
     private let maxConcurrentSyncs: Int
-    private let onActivity: ActivityHandler
+    private var deliveries: ActivityDelivery
     private var isOnline: Bool
     private var store = NotificationStore()
     private var connections: [AccountID: Connection] = [:]
@@ -33,7 +21,8 @@ public actor NotificationCoordinator {
     private var activeWrites: [NotificationStore.Registration: (targets: Set<ReadTarget>, task: ReadJob)] = [:]
     private var manualRefresh: Set<AccountID> = []
     private var timer: Timer?
-    private var subscribers: [UUID: AsyncStream<Void>.Continuation] = [:]
+    private var visibility: InboxReadVisibility?
+    var subscribers: [UUID: AsyncStream<Void>.Continuation] = [:]
     private var mentionSequence: UInt64 = 0
 
     public init(initiallyOnline: Bool = true, onActivity: @escaping ActivityHandler = { _, _ in }) {
@@ -50,11 +39,12 @@ public actor NotificationCoordinator {
         self.clock = clock
         self.isOnline = initiallyOnline
         self.maxConcurrentSyncs = maxConcurrentSyncs
-        self.onActivity = onActivity
+        self.deliveries = ActivityDelivery(handler: onActivity)
     }
 
     deinit {
         timer?.task.cancel()
+        deliveries.cancelAll()
         for sync in activeSyncs.values { sync.cancel() }
         for write in activeWrites.values { write.task.cancel() }
         for subscriber in subscribers.values { subscriber.finish() }
@@ -64,13 +54,15 @@ public actor NotificationCoordinator {
         let id = session.account.id
         let previous = connections[id]
         if let previous {
+            deliveries.cancel(id)
             activeSyncs[previous.registration]?.cancel()
             activeWrites[previous.registration]?.task.cancel()
         }
         let registration = store.register(session.account, provider: session.provider)
         var connection = Connection(session: session, registration: registration, nextPoll: clock.now())
+        connection.includingRead = includesRead(session)
         connection.watermark = previous?.watermark
-        connection.resumeWritesAfter = previous?.resumeWritesAfter
+        connection.resumeRequestsAfter = previous?.resumeRequestsAfter
         connection.interval = previous?.interval ?? connection.interval
         // A credential replacement retains the account's known polling floor.
         connection.nextPoll = max(previous?.nextPoll ?? connection.nextPoll, connection.nextPoll)
@@ -81,10 +73,29 @@ public actor NotificationCoordinator {
 
     public func removeAccount(_ id: AccountID) {
         guard let connection = connections.removeValue(forKey: id) else { return }
+        deliveries.cancel(id)
         activeSyncs[connection.registration]?.cancel()
         activeWrites[connection.registration]?.task.cancel()
         manualRefresh.remove(id)
         store.removeAccount(id)
+        pump()
+        publish()
+    }
+
+    private func includesRead(_ session: any ProviderSession) -> Bool {
+        !session.provider.supportsReadStatus || (visibility?.showsRead(for: session.account.id) ?? true)
+    }
+
+    public func setReadVisibility(_ value: InboxReadVisibility) {
+        visibility = value
+        for (id, var connection) in connections {
+            let include = includesRead(connection.session)
+            guard include != connection.includingRead else { continue }
+            connection.includingRead = include
+            connection.validator = nil
+            if case .current = connection.state { connection.state = .waiting }
+            connections[id] = connection
+        }
         pump()
         publish()
     }
@@ -122,30 +133,6 @@ public actor NotificationCoordinator {
 
     public func inboxSnapshot() -> (store: NotificationStore, sync: SyncOverview) {
         (store, overview())
-    }
-
-    /// A coalescing stream of invalidations. Observers pull summaries or snapshots as needed.
-    public func changes() -> AsyncStream<Void> {
-        let id = UUID()
-        let (stream, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        subscribers[id] = continuation
-        continuation.onTermination = { [weak self] _ in
-            Task { await self?.removeSubscriber(id) }
-        }
-        continuation.yield()
-        return stream
-    }
-
-    #if OOBLO_BENCHMARK
-        public var observationCount: Int { subscribers.count }
-    #endif
-
-    private func removeSubscriber(_ id: UUID) {
-        subscribers.removeValue(forKey: id)
-    }
-
-    private func publish() {
-        for subscriber in subscribers.values { subscriber.yield() }
     }
 
     private func pump() {
@@ -211,17 +198,20 @@ public actor NotificationCoordinator {
         activeSyncs[registration] = Task { [weak self] in
             let result: Result<NotificationSyncResult, any Error>
             do {
-                result = .success(try await connection.session.sync(validator: connection.validator))
+                result = .success(
+                    try await connection.session.sync(
+                        validator: connection.validator, includingRead: connection.includingRead))
             } catch {
                 result = .failure(error)
             }
-            await self?.finishSync(registration, result: result)
+            await self?.finishSync(registration, includingRead: connection.includingRead, result: result)
         }
         publish()
     }
 
     private func finishSync(
-        _ registration: NotificationStore.Registration, result: Result<NotificationSyncResult, any Error>
+        _ registration: NotificationStore.Registration, includingRead: Bool,
+        result: Result<NotificationSyncResult, any Error>
     ) {
         activeSyncs.removeValue(forKey: registration)
         defer { pump() }
@@ -232,40 +222,44 @@ public actor NotificationCoordinator {
         let previous = store.snapshot(for: registration.accountID)
         var activity: [InboxNotification] = []
         switch result {
+        case .success(let update) where includingRead != connection.includingRead:
+            connection.scheduleNextPoll(update, clock: clock)
+            connection.state = .waiting
         case .success(let update) where store.apply(update, to: registration):
-            if let interval = update.pollInterval, interval > .zero {
-                connection.interval = interval
-            }
-            connection.nextPoll = clock.now() + connection.interval
+            connection.scheduleNextPoll(update, clock: clock)
             connection.validator = update.validator
             connection.failures = 0
             connection.state = .current(clock.wallTime())
             if case .snapshot(let snapshot) = update.update {
                 var watermark = connection.watermark ?? ActivityWatermark()
-                activity = watermark.advance(with: snapshot, previous: previous)
+                activity = watermark.advance(
+                    with: snapshot, previous: previous,
+                    supportsReadStatus: connection.session.provider.supportsReadStatus)
                 connection.watermark = watermark
             }
-        case .failure(ProviderSessionError.authenticationRequired):
-            connection.state = .authenticationRequired
+        case .failure(let error) where connection.recordFailure(error, clock: clock):
             manualRefresh.remove(registration.accountID)
-        case .failure(ProviderSessionError.rateLimited(let retryAt)):
-            let seconds = max(retryAt?.timeIntervalSince(clock.wallTime()) ?? 60, 0)
-            let now = clock.now()
-            connection.nextPoll = now + max(connection.interval, .seconds(seconds))
-            connection.resumeWritesAfter = now + .seconds(seconds)
-            connection.state = .retrying
+            connection.nextPoll = max(connection.nextPoll, clock.now() + connection.interval)
         default:
             connection.failures = min(connection.failures + 1, 6)
             let backoff = Duration.seconds(min(15 * (1 << (connection.failures - 1)), 300))
             connection.nextPoll = clock.now() + max(connection.interval, backoff)
             connection.state = .retrying
         }
+        // A link request can finish while the poll is in flight.
+        let oldState = connections[registration.accountID]?.state
+        if oldState == .authenticationRequired || connection.state == .authenticationRequired {
+            connection.state = .authenticationRequired
+        } else if let resume = connection.resumeRequestsAfter, resume > clock.now() {
+            connection.state = .retrying
+            connection.nextPoll = max(connection.nextPoll, resume)
+        }
         connections[registration.accountID] = connection
-        if activity.contains(where: { $0.reason == .mention }) {
+        if activity.contains(where: { $0.isUnread && $0.reason == .mention }) {
             mentionSequence &+= 1
         }
         publish()
-        if !activity.isEmpty { onActivity(connection.session.account, activity) }
+        if !activity.isEmpty { deliveries.enqueue(connection.session.account, activity) }
     }
 }
 extension NotificationCoordinator {
@@ -277,8 +271,19 @@ extension NotificationCoordinator {
         case .deferred(let endpoint):
             guard let connection = connections[id.accountID] else { throw NotificationLinkError.unavailable }
             guard isOnline else { throw NotificationLinkError.offline }
-            guard connection.state != .authenticationRequired else { throw ProviderSessionError.authenticationRequired }
-            let url = try await connection.session.resolveLink(endpoint, for: id)
+            if let error = connection.requestError(at: clock.now()) { throw error }
+            let url: URL
+            do {
+                url = try await connection.session.resolveLink(endpoint, for: id)
+            } catch {
+                guard var current = connections[id.accountID], current.registration == connection.registration,
+                    current.recordFailure(error, clock: clock)
+                else { throw error }
+                connections[id.accountID] = current
+                pump()
+                publish()
+                throw error
+            }
             try Task.checkCancellation()
             guard connections[id.accountID]?.registration == connection.registration,
                 store.notification(id)?.link == link
@@ -340,11 +345,8 @@ extension NotificationCoordinator {
             return failures(for: ids, with: MarkReadError.accountUnavailable)
         }
         guard isOnline else { return failures(for: ids, with: MarkReadError.offline) }
-        guard connection.state != .authenticationRequired else {
-            return failures(for: ids, with: ProviderSessionError.authenticationRequired)
-        }
-        if let resume = connection.resumeWritesAfter, clock.now() < resume {
-            return failures(for: ids, with: ProviderSessionError.rateLimited(retryAt: nil))
+        if let error = connection.requestError(at: clock.now()) {
+            return failures(for: ids, with: error)
         }
 
         // A poll or another write can change the thread while this job waits.
@@ -363,7 +365,7 @@ extension NotificationCoordinator {
                 ($0, response[$0] ?? .failure(MarkReadError.notificationUnavailable))
             })
         for outcome in results.values {
-            if case .failure(let error) = outcome { recordWriteFailure(error, for: &current) }
+            if case .failure(let error) = outcome { current.recordFailure(error, clock: clock) }
         }
         // Reconcile with GitHub after both successes and uncertain transport failures.
         current.validator = nil
@@ -371,21 +373,6 @@ extension NotificationCoordinator {
         connections[accountID] = current
         publish()
         return results.merging(skipped) { first, _ in first }
-    }
-
-    private func recordWriteFailure(_ error: any Error, for connection: inout Connection) {
-        switch error {
-        case ProviderSessionError.authenticationRequired:
-            connection.state = .authenticationRequired
-        case ProviderSessionError.rateLimited(let retryAt):
-            let seconds = max(retryAt?.timeIntervalSince(clock.wallTime()) ?? 60, 0)
-            let retry = clock.now() + .seconds(seconds)
-            connection.resumeWritesAfter = max(connection.resumeWritesAfter ?? retry, retry)
-            connection.nextPoll = max(connection.nextPoll, retry)
-            if connection.state != .authenticationRequired { connection.state = .retrying }
-        default:
-            break
-        }
     }
 
     private func failures(
