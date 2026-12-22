@@ -11,18 +11,21 @@ struct InboxView: View {
     @State private var reading = InboxReadState()
     @State private var isConfirming = false
 
+    private let size: CGSize
     private let updates: (() async -> AsyncStream<InboxData>)?
     private let refresh: ((InboxScope) -> Void)?
     private let openSettings: (() -> Void)?
     private let markRead: InboxReadState.Submit?
 
     init(
+        size: CGSize,
         data: InboxData = InboxData(store: NotificationStore()),
         updates: (() async -> AsyncStream<InboxData>)? = nil,
         refresh: ((InboxScope) -> Void)? = nil,
         openSettings: (() -> Void)? = nil,
         markRead: InboxReadState.Submit? = nil
     ) {
+        self.size = size
         _data = State(initialValue: data)
         self.updates = updates
         self.refresh = refresh
@@ -68,7 +71,7 @@ struct InboxView: View {
             }
         }
         .padding(12)
-        .frame(width: 414, height: 548)
+        .frame(width: size.width, height: size.height)
         .onChange(of: scope) { reading.cancelSelection() }
         .onChange(of: filter) { reading.cancelSelection() }
         .confirmationDialog("Mark notifications as read?", isPresented: $isConfirming, titleVisibility: .visible) {

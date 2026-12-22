@@ -44,9 +44,11 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         }
     }
 
-    private let makeContent: (() -> NSViewController)?
+    private let makeContent: ((NSSize) -> NSViewController)?
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var popover: NSPopover?
+    private var outsideClickMonitor: Any?
+    private var activationObserver: (any NSObjectProtocol)?
     private var icon = StatusIcon()
     private var unreadCount = 0
     private var isOnline = true
@@ -54,7 +56,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private var animationTask: Task<Void, Never>?
     private var animatedFrame: StatusIcon.Frame?
 
-    init(makeContent: (() -> NSViewController)?) {
+    init(makeContent: ((NSSize) -> NSViewController)?) {
         self.makeContent = makeContent
         super.init()
         guard let button = statusItem.button else { return }
@@ -133,6 +135,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     func stop() {
         resetAnimation()
         closePopover()
+        removeDismissalObservers()
         NSStatusBar.system.removeStatusItem(statusItem)
     }
 
@@ -141,19 +144,70 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             popover.performClose(nil)
             return
         }
-        guard let makeContent, let button = statusItem.button, button.window != nil else { return }
+        guard let makeContent, let button = statusItem.button, let window = button.window else { return }
+        let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let center = NSPoint(x: anchor.midX, y: anchor.midY)
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? window.screen else {
+            return
+        }
+        let limit = Self.popoverLimit(below: anchor, in: screen.visibleFrame)
+        guard limit.width > 0, limit.height > 0 else { return }
+        let content = makeContent(limit)
+        let fittingSize = content.view.fittingSize
         let panel = NSPopover()
         panel.behavior = .transient
-        panel.contentViewController = makeContent()
+        panel.contentViewController = content
+        // Anchor the window with the final content size before SwiftUI lays out the hosting view.
+        panel.contentSize = NSSize(
+            width: fittingSize.width > 0 ? min(fittingSize.width, limit.width) : limit.width,
+            height: fittingSize.height > 0 ? min(fittingSize.height, limit.height) : limit.height)
         panel.delegate = self
         panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        if panel.isShown {
-            popover = panel
+        guard panel.isShown else { return }
+        popover = panel
+        observeDismissal(of: panel)
+    }
+
+    static func popoverLimit(below anchor: NSRect, in visibleFrame: NSRect) -> NSSize {
+        let chromeAllowance: CGFloat = 32
+        let availableHeight = min(anchor.minY, visibleFrame.maxY) - visibleFrame.minY
+        return NSSize(
+            width: max(0, min(414, visibleFrame.width - chromeAllowance)),
+            height: max(0, min(548, availableHeight - chromeAllowance)))
+    }
+
+    private func observeDismissal(of panel: NSPopover) {
+        // A status item can open while another app stays active, so activation alone misses clicks in that app.
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak panel] _ in
+            Task { @MainActor in panel?.performClose(nil) }
+        }
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak panel] notification in
+            guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                application.processIdentifier != ProcessInfo.processInfo.processIdentifier
+            else { return }
+            Task { @MainActor in panel?.performClose(nil) }
+        }
+    }
+
+    private func removeDismissalObservers() {
+        if let outsideClickMonitor {
+            NSEvent.removeMonitor(outsideClickMonitor)
+            self.outsideClickMonitor = nil
+        }
+        if let activationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
+            self.activationObserver = nil
         }
     }
 
     func popoverDidClose(_ notification: Notification) {
-        popover?.contentViewController = nil
+        guard let panel = notification.object as? NSPopover, panel === popover else { return }
+        removeDismissalObservers()
+        panel.contentViewController = nil
         popover = nil
     }
 
