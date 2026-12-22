@@ -67,6 +67,7 @@ struct InboxView: View {
                     showAccounts: accounts.count > 1 && !hasSingleAccountScope,
                     collapsed: $collapsed, reading: reading, readEnabled: canSubmit,
                     submitRead: receiveRead,
+                    markReadOnOpen: markRead,
                     confirmRead: { ids in
                         reading.confirmation = eligibleReadIDs(ids, in: visible)
                         isConfirming = !reading.confirmation.isEmpty

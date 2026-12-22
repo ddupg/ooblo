@@ -95,5 +95,4 @@ public enum MarkReadError: Error, Equatable {
     case accountUnavailable
     case notificationUnavailable
     case offline
-    case inProgress
 }
