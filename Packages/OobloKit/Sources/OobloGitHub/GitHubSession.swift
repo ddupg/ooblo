@@ -10,6 +10,7 @@ public actor GitHubSession: ProviderSession {
         id: ProviderID("github"),
         name: "GitHub",
         supportsReadStatus: true, filterReasons: [.mention, .reviewRequested],
+        activityFields: GitHubActivityMetadata.fields,
         groupingDefinitions: [
             GroupingDefinition(id: repositoryGroupingID, name: "Repository", icon: "repo", isDefault: true)
         ]

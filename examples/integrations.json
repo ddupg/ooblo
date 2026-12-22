@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "notifications": {
+    "enabled": true
+  },
+  "providers": {
+    "github": {
+      "show_read": true,
+      "show_read_by_account": {
+        "123": false
+      }
+    }
+  },
+  "integrations": [
+    {
+      "id": "rule-001",
+      "name": "My GitHub threads",
+      "enabled": true,
+      "scope": {
+        "provider": "github",
+        "account": "12345678"
+      },
+      "filters": [
+        {
+          "field": "subject_type",
+          "operator": "in",
+          "values": [
+            "Issue",
+            "PullRequest"
+          ]
+        },
+        {
+          "field": "reason",
+          "operator": "in",
+          "values": [
+            "author",
+            "mention",
+            "team_mention",
+            "manual",
+            "comment",
+            "assign",
+            "review_requested"
+          ]
+        }
+      ],
+      "destination": {
+        "type": "webhook",
+        "endpoint": "webhook-001"
+      },
+      "event_version": 1
+    }
+  ]
+}

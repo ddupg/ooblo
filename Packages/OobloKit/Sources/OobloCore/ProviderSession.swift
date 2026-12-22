@@ -6,15 +6,19 @@ public struct ProviderDefinition: Identifiable, Sendable {
     /// Providers without read status report `isUnread` as false.
     public let supportsReadStatus: Bool
     public let filterReasons: Set<NotificationReason>
+    public let activityFields: [ActivityField]
     public let groupingDefinitions: [GroupingDefinition]
 
     public init(
         id: ProviderID, name: String, supportsReadStatus: Bool = false,
         filterReasons: Set<NotificationReason> = [],
+        activityFields: [ActivityField] = [],
         groupingDefinitions: [GroupingDefinition] = []
     ) {
         precondition(Set(groupingDefinitions.map(\.id)).count == groupingDefinitions.count)
         precondition(groupingDefinitions.filter(\.isDefault).count <= 1)
+        self.activityFields = [.title] + activityFields
+        precondition(Set(self.activityFields.map(\.id)).count == self.activityFields.count)
         self.id = id
         self.name = name
         self.supportsReadStatus = supportsReadStatus

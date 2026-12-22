@@ -62,7 +62,7 @@ struct GitHubNotification: Decodable {
     }
 }
 
-private struct GitHubActivityMetadata: ActivityMetadata {
+struct GitHubActivityMetadata: ActivityMetadata {
     let repository: String
     let subjectType: String
     let reason: String
@@ -81,7 +81,7 @@ private struct GitHubActivityMetadata: ActivityMetadata {
     }
 }
 
-enum GitHubSubjectKind: String {
+enum GitHubSubjectKind: String, CaseIterable {
     case issue = "Issue"
     case pullRequest = "PullRequest"
     case discussion = "Discussion"
