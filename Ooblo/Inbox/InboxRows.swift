@@ -37,6 +37,7 @@ struct InboxRows: View {
             }
             .padding(.top, 3)
             .padding(.bottom, 2)
+            .background(CompactInboxScroller())
         }
         .scrollBounceBehavior(.basedOnSize)
         .task(id: linkState) {
@@ -120,56 +121,67 @@ struct InboxRows: View {
     private func rows(_ group: NotificationGroup, showAccount: Bool) -> some View {
         ForEach(group.notificationIDs, id: \.self) { id in
             if let item = store.notification(id) {
-                HStack(spacing: 0) {
-                    if reading.isSelecting {
-                        Button {
-                            reading.toggle(id)
-                        } label: {
-                            row(item, showAccount: showAccount)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!item.canMarkRead || !readEnabled)
-                        .accessibilityAddTraits(reading.selected.contains(id) ? .isSelected : [])
-                    } else {
-                        if let link = item.link {
-                            Button {
-                                switch link {
-                                case .direct(let url), .inbox(let url):
-                                    linkState = nil
-                                    openURL(url)
-                                case .deferred:
-                                    linkState = .opening(id)
-                                }
-                            } label: {
-                                row(item, showAccount: showAccount)
-                            }
-                            .buttonStyle(.plain)
-                        } else {
-                            row(item, showAccount: showAccount)
-                        }
-                        if let submitRead, item.canMarkRead {
-                            Button {
-                                submitRead([id])
-                            } label: {
-                                Image(systemName: "checkmark")
-                            }
-                            .buttonStyle(.borderless)
-                            .disabled(!readEnabled)
-                            .accessibilityLabel("Mark as read")
-                            .help("Mark as read")
-                            .padding(.trailing, 10)
-                        }
-                    }
-                }
-                .background(
-                    reading.selected.contains(id) ? Color.accentColor.opacity(0.12) : .clear,
-                    in: RoundedRectangle(cornerRadius: 6))
+                notificationRow(item, showAccount: showAccount)
+                    .background(
+                        reading.selected.contains(id) ? Color.accentColor.opacity(0.12) : .clear,
+                        in: RoundedRectangle(cornerRadius: 6))
                 Divider().padding(.leading, 12)
             }
         }
     }
 
-    private func row(_ item: InboxNotification, showAccount: Bool) -> some View {
+    private func notificationRow(_ item: InboxNotification, showAccount: Bool) -> some View {
+        let markRead = !reading.isSelecting && item.canMarkRead ? submitRead : nil
+        let content = row(item, showAccount: showAccount, showsReadAction: markRead != nil)
+        return Group {
+            if reading.isSelecting {
+                Button {
+                    reading.toggle(item.id)
+                } label: {
+                    content
+                }
+                .buttonStyle(.plain)
+                .disabled(!item.canMarkRead || !readEnabled)
+                .accessibilityAddTraits(reading.selected.contains(item.id) ? .isSelected : [])
+            } else if let link = item.link {
+                Button {
+                    switch link {
+                    case .direct(let url), .inbox(let url):
+                        linkState = nil
+                        openURL(url)
+                    case .deferred:
+                        linkState = .opening(item.id)
+                    }
+                } label: {
+                    content
+                }
+                .buttonStyle(.plain)
+            } else {
+                content
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if let markRead {
+                Button {
+                    markRead([item.id])
+                } label: {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .disabled(!readEnabled)
+                .accessibilityLabel("Mark as read")
+                .help("Mark as read")
+                .padding(.trailing, 10)
+                .padding(.bottom, 3)
+            }
+        }
+    }
+
+    private func row(_ item: InboxNotification, showAccount: Bool, showsReadAction: Bool) -> some View {
         HStack(spacing: 8) {
             if reading.isSelecting {
                 let selected = reading.selected.contains(item.id)
@@ -187,20 +199,37 @@ struct InboxRows: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).font(.system(size: 13, weight: item.isUnread ? .semibold : .regular))
                     .lineLimit(1)
-                Text(rowDetail(item, showAccount: showAccount))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 4)
-            Text(item.updatedAt.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated).locale(locale)))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(item.title)
+                HStack(spacing: 6) {
+                    Text(rowDetail(item, showAccount: showAccount))
+                    Spacer(minLength: 2)
+                    rowTime(item.updatedAt)
+                }
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .padding(.trailing, showsReadAction ? 24 : 0)
+            }
         }
         .padding(.horizontal, 10)
         .frame(height: 38)
         .contentShape(Rectangle())
+    }
+
+    private func rowTime(_ updatedAt: Date) -> some View {
+        let fullTime = updatedAt.formatted(.relative(presentation: .numeric, unitsStyle: .wide).locale(locale))
+        let elapsed = Duration.seconds(max(0, Date.now.timeIntervalSince(updatedAt)))
+        return Text(
+            elapsed,
+            format: .units(
+                allowed: [.days, .hours, .minutes, .seconds], width: .narrow,
+                maximumUnitCount: 1
+            ).locale(locale)
+        )
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel(fullTime)
+        .help(fullTime)
     }
 
     private func rowDetail(_ item: InboxNotification, showAccount: Bool) -> String {
