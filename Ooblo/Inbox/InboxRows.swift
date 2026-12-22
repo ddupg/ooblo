@@ -58,7 +58,7 @@ struct InboxRows: View {
     private func groupHeader(_ group: NotificationGroup, showAccount: Bool) -> some View {
         let isCollapsed = collapsed.contains(group.id)
         let account = groupAccount(group.id)
-        let eligible = group.notificationIDs.compactMap(store.readTarget)
+        let canMarkGroup = group.notificationIDs.contains { store.readTarget(for: $0) != nil }
         return HStack(spacing: 8) {
             Button {
                 if isCollapsed { collapsed.remove(group.id) } else { collapsed.insert(group.id) }
@@ -86,9 +86,9 @@ struct InboxRows: View {
             }
             .buttonStyle(.plain)
             .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
-            if submitRead != nil, !reading.isSelecting, !eligible.isEmpty {
+            if submitRead != nil, !reading.isSelecting, canMarkGroup {
                 Button {
-                    confirmRead(Set(eligible))
+                    confirmRead(Set(group.notificationIDs.compactMap(store.readTarget)))
                 } label: {
                     Image(systemName: "checkmark.circle")
                 }

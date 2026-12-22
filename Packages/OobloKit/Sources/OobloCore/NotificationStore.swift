@@ -17,6 +17,9 @@ public struct NotificationStore: Sendable {
     private var accountsByID: [AccountID: StoredAccount] = [:]
     private var providersByID: [ProviderID: ProviderDefinition] = [:]
 
+    /// Changes only when a presentation may need rebuilding. Copies share the revision until mutation.
+    public private(set) var revision = UUID()
+
     public init() {}
 
     public var accounts: [NotificationAccount] {
@@ -60,11 +63,13 @@ public struct NotificationStore: Sendable {
         let snapshot = accountsByID[account.id]?.snapshot
         accountsByID[account.id] = StoredAccount(account: account, registration: registration, snapshot: snapshot)
         providersByID[provider.id] = provider
+        revision = UUID()
         return registration
     }
 
     public mutating func removeAccount(_ id: AccountID) {
-        accountsByID.removeValue(forKey: id)
+        guard accountsByID.removeValue(forKey: id) != nil else { return }
+        revision = UUID()
         if !accountsByID.keys.contains(where: { $0.providerID == id.providerID }) {
             providersByID.removeValue(forKey: id.providerID)
         }
@@ -77,6 +82,7 @@ public struct NotificationStore: Sendable {
         if case .snapshot(let snapshot) = result.update {
             guard snapshot.accountID == id else { return false }
             accountsByID[id]?.snapshot = snapshot
+            revision = UUID()
         }
         return true
     }
@@ -89,7 +95,9 @@ public struct NotificationStore: Sendable {
     ) -> Bool {
         let id = registration.accountID
         guard accountsByID[id]?.registration == registration else { return false }
+        let previous = accountsByID[id]?.snapshot?.unread
         accountsByID[id]?.snapshot?.applyMarkReadResults(results)
+        if previous != accountsByID[id]?.snapshot?.unread { revision = UUID() }
         return true
     }
 
