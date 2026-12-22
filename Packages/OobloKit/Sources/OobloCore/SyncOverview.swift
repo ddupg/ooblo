@@ -14,4 +14,6 @@ public struct SyncOverview: Sendable {
     public let accounts: [AccountID: AccountSyncState]
     /// Advances when an applied snapshot contains a new unread mention.
     public let mentionSequence: UInt64
+    public let queuedRefreshes: Set<AccountID>
+    public let refreshSequence: UInt64
 }

@@ -12,6 +12,10 @@ final class InboxReadState {
     private(set) var failed: Set<ReadTarget> = []
     private(set) var feedback = ""
 
+    func clearFeedback() {
+        feedback = ""
+    }
+
     func toggle(_ id: ReadTarget) {
         if !selected.insert(id).inserted { selected.remove(id) }
     }

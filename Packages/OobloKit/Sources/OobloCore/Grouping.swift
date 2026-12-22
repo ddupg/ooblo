@@ -4,6 +4,14 @@ public enum InboxScope: Hashable, Sendable {
     case all
     case provider(ProviderID)
     case account(AccountID)
+
+    public func contains(_ id: AccountID) -> Bool {
+        switch self {
+        case .all: true
+        case .provider(let provider): id.providerID == provider
+        case .account(let account): id == account
+        }
+    }
 }
 
 public struct GroupingDefinition: Identifiable, Sendable {
