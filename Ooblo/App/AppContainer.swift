@@ -1,6 +1,5 @@
 import AppKit
 import OobloCore
-import OobloGitHub
 import SwiftUI
 
 @MainActor
@@ -24,10 +23,7 @@ final class AppContainer: NSObject, NSWindowDelegate {
         coordinator = NotificationCoordinator(initiallyOnline: false) { account, activity in
             Task { await notifications.deliver(for: account, activity: activity) }
         }
-        settings = AccountSettings(
-            coordinator: coordinator,
-            credentials: KeychainCredentials(
-                service: "io.github.ddupg.Ooblo.github", providerID: GitHubSession.definition.id))
+        settings = AccountSettings(coordinator: coordinator, providers: [.github])
         super.init()
     }
 
@@ -129,7 +125,7 @@ final class AppContainer: NSObject, NSWindowDelegate {
             let controller = NSHostingController(
                 rootView: SettingsView(
                     settings: settings, notifications: notifications,
-                    inboxPreferences: inboxPreferences, providers: [GitHubSession.definition]))
+                    inboxPreferences: inboxPreferences))
             let window = NSWindow(contentViewController: controller)
             window.title = "Ooblo Settings"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
