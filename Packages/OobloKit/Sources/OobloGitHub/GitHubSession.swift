@@ -19,6 +19,9 @@ public actor GitHubSession: ProviderSession {
     public nonisolated var provider: ProviderDefinition { Self.definition }
     private let client: GitHubClient
     private var isVerified: Bool
+    #if DEBUG
+        private(set) var pollMetrics = GitHubPollMetrics()
+    #endif
 
     private init(account: NotificationAccount, client: GitHubClient, isVerified: Bool) {
         self.account = account
@@ -95,6 +98,19 @@ public actor GitHubSession: ProviderSession {
     }
 
     public func sync(validator: String?, includingRead: Bool) async throws -> NotificationSyncResult {
+        #if DEBUG
+            pollMetrics.begin()
+            var completed = false
+            defer { pollMetrics.finish(completed: completed, includingRead: includingRead) }
+        #endif
+        let result = try await fetchInbox(validator: validator, includingRead: includingRead)
+        #if DEBUG
+            completed = true
+        #endif
+        return result
+    }
+
+    private func fetchInbox(validator: String?, includingRead: Bool) async throws -> NotificationSyncResult {
         try await verifyRestoredCredentials()
         let endpoint = GitHubClient.origin.appending(path: "notifications")
         let firstPage = endpoint.appending(queryItems: [
@@ -102,8 +118,7 @@ public actor GitHubSession: ProviderSession {
             URLQueryItem(name: "is_done", value: "false"),
             URLQueryItem(name: "per_page", value: "100"),
         ])
-        let (data, response) = try await client.request(
-            firstPage, validator: validator, accepting: validator == nil ? [200] : [200, 304])
+        let (data, response) = try await readPage(firstPage, validator: validator)
         let pollInterval = response.value(forHTTPHeaderField: "X-Poll-Interval")
             .flatMap(Int.init).flatMap { $0 > 0 ? Duration.seconds($0) : nil }
         let lastModified = response.value(forHTTPHeaderField: "Last-Modified")
@@ -135,7 +150,7 @@ public actor GitHubSession: ProviderSession {
             }
             guard let next = try nextPage(after: pageResponse, endpoint: endpoint) else { break }
             guard visited.insert(next).inserted else { throw GitHubError.invalidPagination }
-            let (data, response) = try await client.request(next, accepting: [200])
+            let (data, response) = try await readPage(next)
             page = try decoder.decode([GitHubNotification].self, from: data)
             pageResponse = response
         }
@@ -144,6 +159,15 @@ public actor GitHubSession: ProviderSession {
             accountID: account.id, notifications: notifications,
             groupDescriptors: [Self.repositoryGroupingID: Array(repositories.values)])
         return NotificationSyncResult(update: .snapshot(snapshot), validator: lastModified, pollInterval: pollInterval)
+    }
+
+    private func readPage(_ url: URL, validator: String? = nil) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await client.request(
+            url, validator: validator, accepting: validator == nil ? [200] : [200, 304])
+        #if DEBUG
+            pollMetrics.received(statusCode: response.statusCode, bodyBytes: data.count)
+        #endif
+        return (data, response)
     }
 
     public func resolveLink(_ endpoint: URL, for id: NotificationID) async throws -> URL {
@@ -182,6 +206,9 @@ public actor GitHubSession: ProviderSession {
             let url = GitHubClient.origin.appending(path: "notifications/threads").appending(path: id.remoteID)
             do {
                 try await verifyRestoredCredentials()
+                #if DEBUG
+                    pollMetrics.recordWrite()
+                #endif
                 _ = try await client.request(url, method: "PATCH", accepting: [205, 304])
                 results[id] = .success(())
             } catch {
