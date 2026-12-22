@@ -42,11 +42,16 @@ struct GitHubNotification: Decodable {
         let kind = GitHubSubjectKind(rawValue: subject.type)
         let target = kind?.target(for: subject.url)
         let destination = repositoryURL.flatMap { target?.destination(in: $0) }
+        let objectID = destination == nil ? nil : target?.objectID
+        let metadata = GitHubActivityMetadata(
+            repository: repository.fullName, subjectType: subject.type, reason: reason, reference: objectID,
+            destination: destination)
         return InboxNotification(
             id: NotificationID(accountID: accountID, remoteID: id),
             title: subject.title,
             link: destination ?? .inbox(GitHubNotificationLink.inbox(for: repositoryURL)),
-            reference: destination == nil ? nil : target?.reference,
+            reference: objectID.map { "#" + $0 },
+            activityMetadata: metadata,
             icon: kind?.icon,
             updatedAt: updatedAt,
             reason: mappedReason,
@@ -54,6 +59,25 @@ struct GitHubNotification: Decodable {
             actions: [.markRead],
             groupIDs: [GitHubSession.repositoryGroupingID: String(repository.id)]
         )
+    }
+}
+
+private struct GitHubActivityMetadata: ActivityMetadata {
+    let repository: String
+    let subjectType: String
+    let reason: String
+    let reference: String?
+    let destination: NotificationLink?
+
+    var subject: String? {
+        guard case .direct(let url) = destination else { return nil }
+        return url.pathComponents.dropFirst().joined(separator: "/")
+    }
+
+    var attributes: [String: String] {
+        var fields = ["repository": repository, "subject_type": subjectType, "reason": reason]
+        fields["reference"] = reference
+        return fields
     }
 }
 

@@ -69,6 +69,7 @@ private let lastModified = "Fri, 02 Jan 2026 03:04:59 GMT"
     #expect(group.descriptor?.title == "demo/renamed")
     let rows = group.notificationIDs.compactMap(store.notification)
     #expect(rows.map(\.reason) == [.mention, .reviewRequested])
+    checkActivity(rows)
     #expect(rows.map(\.reference) == ["#7", "#7"])
     #expect(
         rows.map(\.link) == [
@@ -384,4 +385,12 @@ private func waitForInbox(_ ready: () async -> Bool) async throws {
     #expect(requests[1].url?.query?.contains("all=false") == true)
     #expect(requests[2].url?.query?.contains("all=true") == true)
     #expect(requests[2].value(forHTTPHeaderField: "If-Modified-Since") == nil)
+}
+
+private func checkActivity(_ rows: [InboxNotification]) {
+    #expect(
+        rows.first?.activityMetadata?.attributes == [
+            "reason": "team_mention", "subject_type": "PullRequest", "repository": "demo/renamed", "reference": "7",
+        ])
+    #expect(rows.first?.activityMetadata?.subject == "demo/renamed/pull/7")
 }

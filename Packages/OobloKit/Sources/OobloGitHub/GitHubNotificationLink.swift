@@ -23,9 +23,9 @@ struct GitHubNotificationLink {
         self.identifier = identifier
     }
 
-    var reference: String? {
+    var objectID: String? {
         switch kind {
-        case .issue, .pullRequest, .discussion: "#" + identifier
+        case .issue, .pullRequest, .discussion: identifier
         default: nil
         }
     }
