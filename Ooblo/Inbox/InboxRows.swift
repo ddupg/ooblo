@@ -77,7 +77,8 @@ struct InboxRows: View {
                             .frame(width: 18, height: 18)
                             .background(Color.accentColor.opacity(0.18), in: Circle())
                             .accessibilityHidden(true)
-                        Text(account.name).lineLimit(1).foregroundStyle(.secondary)
+                        Text(store.displayName(for: account.id) ?? account.name).lineLimit(1).foregroundStyle(
+                            .secondary)
                     }
                     Text(group.unreadCount.formatted()).monospacedDigit().foregroundStyle(.secondary)
                         .accessibilityLabel("\(group.unreadCount) unread")
@@ -113,7 +114,7 @@ struct InboxRows: View {
     private func groupTitle(_ group: NotificationGroup) -> String {
         if let title = group.descriptor?.title { return title }
         switch group.id {
-        case .account(let id): return store.account(id)?.name ?? "Account"
+        case .account(let id): return store.displayName(for: id) ?? "Account"
         case .provider(let id): return store.provider(id)?.name ?? "Source"
         default: return "Ungrouped"
         }
@@ -269,7 +270,7 @@ extension InboxRows {
         case .reviewRequested: reason = "Review requested"
         case .other(let label): reason = label.replacingOccurrences(of: "_", with: " ").capitalized
         }
-        let account = showAccount ? store.account(item.id.accountID)?.name : nil
+        let account = showAccount ? store.displayName(for: item.id.accountID) : nil
         let destination: String? = if case .inbox = item.link, !reading.isSelecting { "Open in inbox" } else { nil }
         return [item.reference, destination, reason, account].compactMap { $0 }.joined(separator: " · ")
     }

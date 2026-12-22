@@ -151,7 +151,7 @@ struct InboxView: View {
 
 extension InboxView {
     private var accountNames: [AccountID: String] {
-        Dictionary(uniqueKeysWithValues: store.accounts.map { ($0.id, $0.name) })
+        Dictionary(uniqueKeysWithValues: store.accounts.map { ($0.id, store.displayName(for: $0.id) ?? $0.name) })
     }
 
     private func eligibleReadIDs(_ ids: Set<ReadTarget>, in visible: Set<NotificationID>) -> Set<ReadTarget> {
@@ -219,7 +219,7 @@ extension InboxView {
                 Section(name) {
                     if providers.count > 1 { scopeButton(name, target: .provider(provider)) }
                     ForEach(accounts.filter { $0.id.providerID == provider }) { account in
-                        scopeButton(account.name, target: .account(account.id))
+                        scopeButton(store.displayName(for: account.id) ?? account.name, target: .account(account.id))
                     }
                 }
             }
@@ -254,7 +254,7 @@ extension InboxView {
         switch scope {
         case .all: "All accounts"
         case .provider(let id): store.provider(id)?.name ?? "All accounts"
-        case .account(let id): store.account(id)?.name ?? "All accounts"
+        case .account(let id): store.displayName(for: id) ?? "All accounts"
         }
     }
 
