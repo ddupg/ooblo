@@ -88,6 +88,10 @@ final class AccountSettings {
         }
     }
 
+    func setReadVisibility(_ value: InboxReadVisibility) async {
+        await coordinator.setReadVisibility(value)
+    }
+
     func updates() async -> AsyncStream<Void> {
         await coordinator.changes()
     }

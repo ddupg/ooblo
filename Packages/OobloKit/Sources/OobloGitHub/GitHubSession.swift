@@ -91,10 +91,14 @@ public actor GitHubSession: ProviderSession {
     }
 
     public func sync(validator: String?) async throws -> NotificationSyncResult {
+        try await sync(validator: validator, includingRead: true)
+    }
+
+    public func sync(validator: String?, includingRead: Bool) async throws -> NotificationSyncResult {
         try await verifyRestoredCredentials()
         let endpoint = GitHubClient.origin.appending(path: "notifications")
         let firstPage = endpoint.appending(queryItems: [
-            URLQueryItem(name: "all", value: "true"),
+            URLQueryItem(name: "all", value: includingRead ? "true" : "false"),
             URLQueryItem(name: "is_done", value: "false"),
             URLQueryItem(name: "per_page", value: "100"),
         ])
@@ -118,11 +122,16 @@ public actor GitHubSession: ProviderSession {
         var repositories: [String: GroupDescriptor] = [:]
         while true {
             for item in page {
-                let descriptor = item.repository.descriptor
-                if repositories[descriptor.id] == nil {
-                    repositories[descriptor.id] = descriptor
+                let key = String(item.repository.id)
+                let descriptor: GroupDescriptor
+                if let cached = repositories[key], cached.title == item.repository.fullName {
+                    descriptor = cached
+                } else {
+                    // A rename can straddle pages. Keep the newest group title and the row's own URL.
+                    descriptor = item.repository.descriptor
+                    if repositories[key] == nil { repositories[key] = descriptor }
                 }
-                notifications.append(item.inboxNotification(for: account.id))
+                notifications.append(item.inboxNotification(for: account.id, repositoryURL: descriptor.url))
             }
             guard let next = try nextPage(after: pageResponse, endpoint: endpoint) else { break }
             guard visited.insert(next).inserted else { throw GitHubError.invalidPagination }

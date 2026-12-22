@@ -1,4 +1,4 @@
-public struct InboxReadVisibility: Codable, Sendable {
+public struct InboxReadVisibility: Codable, Equatable, Sendable {
     public var showReadByProvider: [ProviderID: Bool] = [:]
     public var showReadByAccount: [AccountID: Bool] = [:]
 
