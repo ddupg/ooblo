@@ -3,7 +3,7 @@ import SwiftUI
 
 @Observable @MainActor
 final class InboxReadState {
-    typealias Submit = (Set<ReadTarget>) async -> NotificationActionResults
+    typealias Submit = @Sendable (Set<ReadTarget>) async -> NotificationActionResults
 
     var isSelecting = false
     var selected: Set<ReadTarget> = []

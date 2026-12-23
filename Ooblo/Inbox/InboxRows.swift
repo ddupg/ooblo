@@ -201,7 +201,8 @@ struct InboxRows: View {
             openURL(url)
             return
         }
-        openURL(url) { accepted in
+        // Launch Services can report acceptance off the main actor.
+        openURL(url) { @Sendable accepted in
             guard accepted else { return }
             Task { _ = await markReadOnOpen([target]) }
         }
