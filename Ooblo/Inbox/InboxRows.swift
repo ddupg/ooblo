@@ -201,10 +201,7 @@ struct InboxRows: View {
             openURL(url)
             return
         }
-        openURL(url) { accepted in
-            guard accepted else { return }
-            Task { _ = await markReadOnOpen([target]) }
-        }
+        openURL(url, completion: InboxReadState.openCompletion(for: target, using: markReadOnOpen))
     }
 
     private func row(_ item: InboxNotification, showAccount: Bool, showsReadAction: Bool) -> some View {

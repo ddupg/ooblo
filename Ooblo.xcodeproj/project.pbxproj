@@ -20,6 +20,7 @@
 		0B1000000000000000000033 /* SystemNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B1000000000000000000023 /* SystemNotifications.swift */; };
 		0B1000000000000000000034 /* AccountSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B1000000000000000000024 /* AccountSettings.swift */; };
 		0B1000000000000000000039 /* SettingsNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B1000000000000000000028 /* SettingsNavigation.swift */; };
+		0B100000000000000000003A /* InboxReadState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B1000000000000000000029 /* InboxReadState.swift */; };
 		0B1000000000000000000035 /* AccountSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B1000000000000000000025 /* AccountSettingsTests.swift */; };
 		0B1000000000000000000036 /* OobloCore in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1000000000000000000041 /* OobloCore */; };
 		0B1000000000000000000037 /* OobloGitHub in Frameworks */ = {isa = PBXBuildFile; productRef = 0B1000000000000000000042 /* OobloGitHub */; };
@@ -39,6 +40,7 @@
 		0B1000000000000000000023 /* SystemNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ooblo/Platform/SystemNotifications.swift; sourceTree = SOURCE_ROOT; };
 		0B1000000000000000000024 /* AccountSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ooblo/Settings/AccountSettings.swift; sourceTree = SOURCE_ROOT; };
 		0B1000000000000000000028 /* SettingsNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ooblo/Settings/SettingsNavigation.swift; sourceTree = SOURCE_ROOT; };
+		0B1000000000000000000029 /* InboxReadState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ooblo/Inbox/InboxReadState.swift; sourceTree = SOURCE_ROOT; };
 		0B1000000000000000000025 /* AccountSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OobloTests/AccountSettingsTests.swift; sourceTree = SOURCE_ROOT; };
 		0B1000000000000000000026 /* account-settings-tests */ = {isa = PBXFileReference; explicitFileType = compiled.mach-o.executable; includeInIndex = 0; path = "account-settings-tests"; sourceTree = BUILT_PRODUCTS_DIR; };
 		0B1000000000000000000027 /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ooblo/Settings/Preferences.swift; sourceTree = SOURCE_ROOT; };
@@ -193,6 +195,7 @@
 				0B1000000000000000000033 /* SystemNotifications.swift in Sources */,
 				0B1000000000000000000034 /* AccountSettings.swift in Sources */,
 				0B1000000000000000000039 /* SettingsNavigation.swift in Sources */,
+				0B100000000000000000003A /* InboxReadState.swift in Sources */,
 				0B1000000000000000000038 /* Preferences.swift in Sources */,
 				0B1000000000000000000035 /* AccountSettingsTests.swift in Sources */,
 			);

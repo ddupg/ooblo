@@ -3,7 +3,15 @@ import SwiftUI
 
 @Observable @MainActor
 final class InboxReadState {
-    typealias Submit = (Set<ReadTarget>) async -> NotificationActionResults
+    typealias Submit = @Sendable (Set<ReadTarget>) async -> NotificationActionResults
+
+    // Launch Services can report acceptance off the main actor.
+    static func openCompletion(for target: ReadTarget, using submit: @escaping Submit) -> @Sendable (Bool) -> Void {
+        { accepted in
+            guard accepted else { return }
+            Task { _ = await submit([target]) }
+        }
+    }
 
     var isSelecting = false
     var selected: Set<ReadTarget> = []

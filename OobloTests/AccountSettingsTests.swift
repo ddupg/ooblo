@@ -92,6 +92,7 @@ enum AccountSettingsTests {
         try check(
             await settings.connect("personal-token", providerID: work.id.providerID, replacing: nil), "connect personal"
         )
+        try await checkReadOnOpen(coordinator, work: work.id, personal: personal.id)
         try check(
             await settings.connect("updated-work-token", providerID: work.id.providerID, replacing: work.id),
             "update work")
@@ -304,5 +305,38 @@ enum AccountSettingsTests {
 
     private static func check(_ expression: Bool, _ context: String) throws {
         guard expression else { throw SettingsTestError.checkFailed(context) }
+    }
+}
+
+extension AccountSettingsTests {
+    @MainActor
+    private static func checkReadOnOpen(
+        _ coordinator: NotificationCoordinator, work: AccountID, personal: AccountID
+    ) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while await coordinator.overview().unread.total != 2 {
+            try check(ContinuousClock.now < deadline, "load both accounts before opening a notification")
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        let workID = NotificationID(accountID: work, remoteID: "shared")
+        let personalID = NotificationID(accountID: personal, remoteID: "shared")
+        let store = await coordinator.snapshot()
+        guard let target = store.readTarget(for: workID), let other = store.readTarget(for: personalID) else {
+            throw SettingsTestError.checkFailed("both accounts should have a readable notification")
+        }
+        let accepted = InboxReadState.openCompletion(for: target, using: coordinator.markRead)
+        let rejected = InboxReadState.openCompletion(for: other, using: coordinator.markRead)
+        await Task.detached { @Sendable in
+            dispatchPrecondition(condition: .notOnQueue(.main))
+            rejected(false)
+            accepted(true)
+        }.value
+        while await coordinator.snapshot().notification(workID)?.isUnread == true {
+            try check(ContinuousClock.now < deadline, "an accepted link marks its notification as read")
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        let updated = await coordinator.snapshot()
+        try check(updated.notification(workID)?.isUnread == false, "read the accepted notification")
+        try check(updated.notification(personalID)?.isUnread == true, "leave the rejected notification unread")
     }
 }
