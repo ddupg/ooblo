@@ -31,6 +31,9 @@ struct IntegrationEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            Text(existing ? "Edit Webhook" : "New Webhook")
+                .font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20).padding(.top, 18)
             Form {
                 Section("Source") {
                     TextField("Name", text: $rule.name, prompt: Text("Open source reviews"))

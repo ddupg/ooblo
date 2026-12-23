@@ -16,6 +16,7 @@ final class AppContainer: NSObject, NSWindowDelegate {
     private var overviewTask: Task<Void, Never>?
     private var restoreTask: Task<Void, Never>?
     private var settingsWindow: NSWindow?
+    private weak var settingsNavigation: SettingsNavigation?
     private var refreshSequence: UInt64 = 0
     private var mentionSequence: UInt64 = 0
 
@@ -130,25 +131,30 @@ final class AppContainer: NSObject, NSWindowDelegate {
             refresh: { [coordinator] scope in
                 Task { await coordinator.refresh(scope) }
             },
-            openSettings: { [weak self] in self?.showSettings() },
+            openSettings: { [weak self] in self?.showSettings($0) },
             markRead: { [coordinator] ids in await coordinator.markRead(ids) },
             resolveLink: { [coordinator] id in try await coordinator.resolveLink(for: id) })
     }
 
-    func showSettings() {
+    func showSettings(_ request: InboxView.SettingsRequest = .preferences) {
         menuBar?.closePopover()
         if settingsWindow == nil {
             let controller = NSHostingController(
                 rootView: SettingsView(
                     settings: settings, notifications: notifications,
                     inboxPreferences: inboxPreferences, integrations: integrations))
+            settingsNavigation = controller.rootView.navigation
             let window = NSWindow(contentViewController: controller)
+            window.setContentSize(NSSize(width: 720, height: 464))
             window.title = "Ooblo Settings"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.center()
             settingsWindow = window
+        }
+        if request == .addAccount || (settings.accounts.isEmpty && settingsWindow?.isVisible != true) {
+            settingsNavigation?.addAccount(from: settings.providers)
         }
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)

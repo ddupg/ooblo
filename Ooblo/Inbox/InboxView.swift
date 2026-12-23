@@ -2,6 +2,8 @@ import OobloCore
 import SwiftUI
 
 struct InboxView: View {
+    enum SettingsRequest { case preferences, addAccount }
+
     @Environment(\.locale) private var locale
     @State private var projection = InboxProjection()
     @State private var data: InboxData
@@ -22,7 +24,7 @@ struct InboxView: View {
     private let inboxPreferences: Preferences?
     private let updates: (() async -> AsyncStream<InboxData>)?
     private let refresh: ((InboxScope) -> Void)?
-    private let openSettings: (() -> Void)?
+    private let openSettings: ((SettingsRequest) -> Void)?
     private let markRead: InboxReadState.Submit?
     private let resolveLink: ((NotificationID) async throws -> URL)?
 
@@ -33,7 +35,7 @@ struct InboxView: View {
         inboxPreferences: Preferences? = nil,
         updates: (() async -> AsyncStream<InboxData>)? = nil,
         refresh: ((InboxScope) -> Void)? = nil,
-        openSettings: (() -> Void)? = nil,
+        openSettings: ((SettingsRequest) -> Void)? = nil,
         markRead: InboxReadState.Submit? = nil,
         resolveLink: ((NotificationID) async throws -> URL)? = nil
     ) {
@@ -243,7 +245,9 @@ extension InboxView {
                 .help("Refresh")
             }
             if let openSettings {
-                Button(action: openSettings) {
+                Button {
+                    openSettings(.preferences)
+                } label: {
                     Image(systemName: "gearshape")
                 }
                 .buttonStyle(.borderless)
@@ -282,7 +286,7 @@ extension InboxView {
             }
             if let openSettings {
                 Divider()
-                Button("Add account…", action: openSettings)
+                Button("Add account…") { openSettings(.addAccount) }
             }
         } label: {
             Label(scopeTitle, systemImage: "tray")
@@ -374,7 +378,7 @@ extension InboxView {
             Text(hasAccounts ? "No notifications" : "No accounts connected")
                 .font(.headline)
             if !hasAccounts, let openSettings {
-                Button("Connect an account", action: openSettings)
+                Button("Connect an account") { openSettings(.addAccount) }
                     .buttonStyle(.borderedProminent)
             }
         }

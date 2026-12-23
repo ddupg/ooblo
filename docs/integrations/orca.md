@@ -25,7 +25,7 @@ before the bot runs. Include `body.source`, `body.id`, `body.type` and
 
 ## Configure Ooblo
 
-1. Open **Settings → Integrations → Add Integration**. Select the exact
+1. Open **Settings → Integrations → Add Webhook**. Select the exact
    account and give the rule a name.
 2. Filter to a repository you can share. Add **Subject Type** and select
    **PullRequest**. The preview counts local matches without sending data.

@@ -4,6 +4,7 @@ import SwiftUI
 struct IntegrationsView: View {
     let model: IntegrationSettings
     let accounts: [NotificationAccount]
+    let connectAccount: () -> Void
     @State private var editor: IntegrationRule?
     @State private var removal: IntegrationRule?
     @State private var records: [DeliveryRecord] = []
@@ -11,24 +12,42 @@ struct IntegrationsView: View {
     @State private var busy = false
 
     var body: some View {
-        Form {
-            Section {
-                ForEach(model.rules) { rule in row(rule) }
+        VStack(alignment: .leading, spacing: 20) {
+            SettingsGroup(title: "Webhooks") {
+                ForEach(model.rules) { rule in
+                    row(rule)
+                    Divider()
+                }
                 if model.rules.isEmpty {
-                    Text("Forward new activity from a selected account to a webhook.").foregroundStyle(.secondary)
+                    Text(
+                        "Send new inbox activity to a webhook. Choose an account, filter events and set a destination."
+                    )
+                    .foregroundStyle(.secondary)
                 }
-                Button("Add Integration…", systemImage: "plus") {
-                    guard let account = accounts.first else { return }
-                    editor = IntegrationRule(name: "", account: account.id, destination: IntegrationDestination())
+                if accounts.isEmpty {
+                    Button("Connect an account", systemImage: "person.badge.plus", action: connectAccount)
+                        .buttonStyle(.borderedProminent)
+                } else if accounts.count == 1, let only = accounts.first {
+                    Button("Add Webhook…", systemImage: "plus") { create(for: only) }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Menu("Add Webhook…", systemImage: "plus") {
+                        ForEach(model.providers) { provider in
+                            let group = accounts.forProvider(provider.id)
+                            if !group.isEmpty {
+                                Section(provider.definition.name) {
+                                    ForEach(group) { account in
+                                        Button(accounts.label(for: account)) { create(for: account) }
+                                    }
+                                }
+                            }
+                        }
+                    }.fixedSize()
                 }
-                .disabled(accounts.isEmpty)
-                if accounts.isEmpty { Text("Connect an account in General first.").foregroundStyle(.secondary) }
-            } header: {
-                Text("Integrations")
             }
-            if let error = model.preferences.problem ?? problem { Text(error).foregroundStyle(.red) }
+            if let error = problem { Text(error).foregroundStyle(.red) }
             if !records.isEmpty {
-                Section("Recent deliveries on this Mac") {
+                SettingsGroup(title: "Recent deliveries on this Mac") {
                     ForEach(records.reversed()) { record in
                         if let rule = model.rules.first(where: { $0.id == record.ruleID }) {
                             LabeledContent(rule.name) {
@@ -42,7 +61,6 @@ struct IntegrationsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
         .disabled(busy)
         .task {
             for await _ in model.delivery.changes() { records = model.delivery.records }
@@ -62,6 +80,16 @@ struct IntegrationsView: View {
         }
     }
 
+    private func create(for account: NotificationAccount) {
+        editor = IntegrationRule(name: "", account: account.id, destination: IntegrationDestination())
+    }
+
+    private func sourceLabel(for scope: IntegrationScope) -> String {
+        let provider = model.providers.first { $0.id == scope.accountID.providerID }
+        let owner = accounts.first { $0.id == scope.accountID }.map { accounts.label(for: $0) }
+        return "\(provider?.definition.name ?? scope.provider) / \(owner ?? scope.account)"
+    }
+
     private func row(_ rule: IntegrationRule) -> some View {
         let account = accounts.first { $0.id == rule.scope.accountID }
         let provider = model.providers.first { $0.id == rule.scope.accountID.providerID }
@@ -70,10 +98,8 @@ struct IntegrationsView: View {
         return HStack {
             VStack(alignment: .leading, spacing: 4) {
                 Text(rule.name).fontWeight(.medium)
-                Text(
-                    "\(provider?.definition.name ?? rule.scope.provider) / \(account?.name ?? rule.scope.account) · Webhook · \(rule.filters.count) filters"
-                )
-                .font(.caption).foregroundStyle(.secondary)
+                Text("\(sourceLabel(for: rule.scope)) · \(rule.filters.count) filters")
+                    .font(.caption).foregroundStyle(.secondary)
                 if let status { Text("Paused · \(status)").font(.caption).foregroundStyle(.orange) }
                 if let last = records.last(where: { $0.ruleID == rule.id }) {
                     Text("\(last.summary) · \(last.time.formatted())").font(.caption)

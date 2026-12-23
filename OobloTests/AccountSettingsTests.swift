@@ -138,6 +138,13 @@ enum AccountSettingsTests {
         let restored = AccountSettings(coordinator: restarted, providers: sources)
         await restored.restore()
         try check(await restarted.snapshot().accounts.count == 2, "restore both providers")
+        try check(
+            restored.accounts.forProvider(github.id).map(\.id) == [first.id], "only show this provider's accounts")
+        try check(restored.accounts.label(for: first) == first.name, "provider headings distinguish matching names")
+        let third = NotificationAccount(id: AccountID(providerID: github.id, stableID: "2"), name: first.name)
+        let names = restored.accounts + [third]
+        try check(
+            names.label(for: first) != names.label(for: third), "same-provider duplicates include their stable ID")
         try check(await restored.disconnect(first.id), "disconnect one provider")
         try check(try await right.token(for: second.id) == "second", "keep other provider token")
         try check(await restarted.snapshot().accounts.map(\.id) == [second.id], "keep other provider account")
