@@ -4,7 +4,7 @@ import Testing
 
 @testable import OobloGitHub
 
-private func item(
+func item(
     id: String, name: String, reason: String, updated: Int, isPull: Bool, unread: Bool = true
 ) -> String {
     let subjectType = isPull ? "PullRequest" : "Issue"
@@ -354,7 +354,7 @@ private func inboxHTTPFixtures() -> (HTTPStub, HTTPStub) {
     return (workHTTP, personalHTTP)
 }
 
-private func waitForInbox(_ ready: () async -> Bool) async throws {
+func waitForInbox(_ ready: () async -> Bool) async throws {
     let deadline = ContinuousClock.now + .seconds(8)
     while !(await ready()) {
         try #require(ContinuousClock.now < deadline)

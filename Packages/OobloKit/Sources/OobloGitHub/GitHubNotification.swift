@@ -45,7 +45,7 @@ struct GitHubNotification: Decodable {
         let objectID = destination == nil ? nil : target?.objectID
         let metadata = GitHubActivityMetadata(
             repository: repository.fullName, subjectType: subject.type, reason: reason, reference: objectID,
-            destination: destination)
+            destination: destination, authorEndpoint: destination == nil ? nil : target?.authorEndpoint)
         return InboxNotification(
             id: NotificationID(accountID: accountID, remoteID: id),
             title: subject.title,
@@ -68,6 +68,7 @@ struct GitHubActivityMetadata: ActivityMetadata {
     let reason: String
     let reference: String?
     let destination: NotificationLink?
+    let authorEndpoint: URL?
 
     var subject: String? {
         guard case .direct(let url) = destination else { return nil }
@@ -78,6 +79,22 @@ struct GitHubActivityMetadata: ActivityMetadata {
         var fields = ["repository": repository, "subject_type": subjectType, "reason": reason]
         fields["reference"] = reference
         return fields
+    }
+
+    static func inboxDetails(for item: InboxNotification) -> [InboxDetail] {
+        let metadata = item.activityMetadata as? Self
+        let reason: String? =
+            switch item.reason {
+            case .mention: "Mentioned you"
+            case .reviewRequested: "Review requested"
+            case .other("subscribed"): nil
+            case .other(let label): label.replacingOccurrences(of: "_", with: " ").capitalized
+            }
+        return [
+            item.reference.map(InboxDetail.text),
+            metadata?.authorEndpoint.map { .deferred($0.absoluteString) },
+            reason.map(InboxDetail.text),
+        ].compactMap { $0 }
     }
 }
 

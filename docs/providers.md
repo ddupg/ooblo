@@ -55,6 +55,15 @@ For sources with read status, opt in with `supportsReadStatus` and advertise
 `.markRead` only on items that allow it. Grouping definitions and stable
 group IDs belong to the source. Core computes groups after filtering.
 
+Use `ProviderDefinition.inboxDetails` to supply short row labels in display order.
+For example, a build provider can return `[.text("main"), .text("Failed")]`
+independently of the notification reason used by filters and integrations.
+For a label that requires I/O, return `.deferred(key)` and implement
+`resolveInboxDetail(_:for:)` in the session. The key is opaque to the inbox.
+Use a stable key while its text can be reused, and reject foreign notification
+IDs before making a request. The inbox loads visible rows on demand and caches
+the returned text for the lifetime of the panel.
+
 ## Connect an account
 
 For a token-based service, add a `TokenProvider` beside the GitHub adapter and
