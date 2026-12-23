@@ -8,8 +8,8 @@ the universal ZIP, its SHA-256 file, `build-info.txt`, and a preview of
 `ooblo.rb` pointing at the planned release URL. Check the version, build number,
 source commit and signature in the build record.
 
-The default `adhoc` mode requires no Apple credentials. The app has an ad hoc
-signature and Apple has not notarized it. [Gatekeeper](https://support.apple.com/en-us/102445)
+Ooblo uses an ad hoc signature and requires no Apple credentials.
+Apple has not notarized the app. [Gatekeeper](https://support.apple.com/en-us/102445)
 may block the downloaded app on first launch, including installations via
 Homebrew. The release notes include this warning.
 
@@ -34,23 +34,6 @@ If the tap fails, the GitHub Release is already public. Inspect the downstream
 run and the Cask before retrying. Fix the tap or its token and re-run only the
 failed job. Keep the published tag and assets unchanged.
 
-## Enable Apple notarization
-
-Configure the following Actions secrets on a trusted macOS runner setup.
-
-| Secret | Value |
-| --- | --- |
-| `OOBLO_DEVELOPER_ID` | Full Developer ID Application signing identity |
-| `OOBLO_CERTIFICATE_BASE64` | Base64-encoded PKCS#12 export including the private key |
-| `OOBLO_CERTIFICATE_PASSWORD` | Password for that export |
-| `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` | Apple account, team ID and app-specific password for notarytool |
-
-Set the Actions **variable** `OOBLO_SIGNING_MODE` to `notarized` and rehearse
-on `main`. This also submits the rehearsal to Apple. The signing step uses a
-temporary keychain and deletes it on exit. Missing credentials or failed
-notarization stop the build. The script staples the ticket, repacks the app,
-and verifies the final ZIP and its extracted app before staging the files.
-
 ## Build locally
 
 Use a clean checkout with Xcode 27.3 and run the checks before packaging.
@@ -65,23 +48,9 @@ build record, and local Cask under a new directory in `.build/Release`. The loca
 Cask uses the candidate on this machine. The script checks the checksum,
 architectures and signature of a fresh extraction in `verified`.
 
-Set `OOBLO_ALLOW_ADHOC_DISTRIBUTION=1` to also generate the CI Cask preview
-in `distribution/ooblo.rb` for an ad hoc build. Notarized builds generate the
-preview automatically. Neither command publishes anything.
-
-The default build uses an ad hoc signature for local verification. To build a
-distribution candidate, provide a **Developer ID Application** identity and a
-notarytool Keychain profile already configured for your Apple Developer account.
-
-```sh
-OOBLO_DEVELOPER_ID='Developer ID Application: Your Name (TEAMID)' \
-OOBLO_NOTARY_PROFILE='ooblo-notary' \
-./scripts/package.sh
-```
-
-The distribution path submits the signed ZIP to Apple, staples the accepted
-ticket to the app, and computes the checksum from the resulting archive.
-[Apple notarization documentation](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+To preview the Cask with the planned release URL, run
+`OOBLO_ALLOW_ADHOC_DISTRIBUTION=1 ./scripts/package.sh`. This writes
+`distribution/ooblo.rb` in the candidate directory without publishing anything.
 
 ## Verify installation
 
@@ -100,26 +69,4 @@ ticket to the app, and computes the checksum from the resulting archive.
   the rehearsal scoped to Ooblo. Remove the temporary tap.
   [Homebrew Cask Cookbook](https://docs.brew.sh/Cask-Cookbook)
 - Verify the uploaded asset against the published Cask's checksum. Repeat both
-  installs on a clean Mac account. For notarized builds, also check the stapled
-  ticket and Gatekeeper assessment.
-
-## Historical verification record
-
-The 0.1.0 build 1 candidate was built from clean source
-`2bce99cd4ef0550d651d69667a91cc75d1376c40` with Xcode 26.3 on macOS 15.7.1
-on Apple Silicon. The checks and Release build passed. The archive contains
-both `arm64` and `x86_64` slices.
-
-```text
-29bbe3d52bda4622540c5ff3baf4e86a5a5791c4c442292326544775b6c5ec09  Ooblo-0.1.0-macos.zip
-```
-
-The direct ZIP installation passed checksum and signature integrity
-verification. LaunchServices started the app as a menu bar agent, and the
-test copy was removed. The local Homebrew Cask installed and uninstalled the
-same archive using an isolated Applications directory.
-
-The archive has an ad hoc signature. Gatekeeper rejected the quarantined
-Homebrew copy, and public launch verification is pending a Developer ID
-Application certificate and Apple notarization.
-[Gatekeeper and notarization](https://support.apple.com/en-us/102445)
+  installs on a clean Mac account.
