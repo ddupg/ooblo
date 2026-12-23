@@ -41,18 +41,13 @@ Click the eyes in the menu bar and [connect a GitHub.com account](docs/installat
 
 - Switch between work and personal accounts or see them together.
 - Filter by mentions or review requests, then group threads by repository.
-- Mark one thread, a selection or an entire group as read on GitHub.
-  [Opening a thread can also mark it as read.](docs/configuration.md#read-status)
+- Mark one thread, a selection or an entire group as read on GitHub. [Opening a thread can also mark it as read.](docs/configuration.md#read-status)
 
 ## Automate with webhooks
 
-Ask your agent to summarize new review comments on your pull requests.
-In **Settings → Integrations**, choose an account and filter by repository
-and notification type. You don’t need to install a GitHub App on the repository.
+Ask your agent to summarize new review comments on your pull requests. In **Settings → Integrations**, choose an account and filter by repository and notification type. You don’t need to install a GitHub App on the repository.
 
-While Ooblo runs, it forwards matching inbox updates to your webhook.
-The agent can then fetch the latest comments from GitHub. Changes that
-never reach your inbox won’t trigger a webhook.
+While Ooblo runs, it forwards matching inbox updates to your webhook. The agent can then fetch the latest comments from GitHub. Changes that never reach your inbox won’t trigger a webhook.
 
 [Set up a webhook](docs/integrations/webhooks.md) · [Connect Orca](docs/integrations/orca.md) · [Filter reference](docs/configuration.md#integration-rules)
 

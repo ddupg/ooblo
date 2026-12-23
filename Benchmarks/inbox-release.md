@@ -2,21 +2,13 @@
 
 ## Measurement
 
-This run used Apple M2 Pro (Mac14,10, 32 GiB)
-on macOS 15.7.1 with Xcode 26.3 and AC power. The
-[recorded run](inbox-release.json) includes the source revision, executable
-checksum, fixture checksums and per-phase CPU, wakeups and footprint. The
-measured source tree is `525b082740acb1618630d0c3f84fcac996958eee`.
+This run used Apple M2 Pro (Mac14,10, 32 GiB) on macOS 15.7.1 with Xcode 26.3 and AC power. The [recorded run](inbox-release.json) includes the source revision, executable checksum, fixture checksums and per-phase CPU, wakeups and footprint. The measured source tree is `525b082740acb1618630d0c3f84fcac996958eee`.
 
 ```sh
 caffeinate -i /usr/bin/python3 -B Benchmarks/run.py --inbox --warmup 5 --seconds 125
 ```
 
-The Release benchmark uses the app's menu bar and SwiftUI inbox with synthetic
-provider sessions and ordinary 60-second polling. The two idle windows cover
-125 seconds each. Opening time covers the app's hosting view layout and display
-pass. Cycle and mark-read counters include the external command round trip.
-The footprint column for cycles shows checkpoints 60 through 100.
+The Release benchmark uses the app's menu bar and SwiftUI inbox with synthetic provider sessions and ordinary 60-second polling. The two idle windows cover 125 seconds each. Opening time covers the app's hosting view layout and display pass. Cycle and mark-read counters include the external command round trip. The footprint column for cycles shows checkpoints 60 through 100.
 
 | Notifications / accounts | Cold MiB | Cold CPU | Cold wakeups | Cold polls | After close MiB | After close CPU | After close wakeups | After close polls |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -34,26 +26,10 @@ CPU is the percentage of one core. Wakeups are interrupt / package idle counts.
 | 100 / 2 | 184.7 ms | 57.62 s | 40.14–42.25 MiB | 75 in 2.30 ms |
 | 1000 / 2 | 143.9 ms | 57.74 s | 42.57–42.89 MiB | 100 in 7.42 ms |
 
-Each measured close released its hosting controller before the next open.
-The footprint rose during panel use, and the late-cycle values varied by
-workload. Attribution of the remaining footprint requires allocation-level
-profiling. In an instrumented Release run, all 100 closes left zero inbox
-subscribers. Ten additional cycles verified that each open attached a
-subscription and every close released it.
+Each measured close released its hosting controller before the next open. The footprint rose during panel use, and the late-cycle values varied by workload. Attribution of the remaining footprint requires allocation-level profiling. In an instrumented Release run, all 100 closes left zero inbox subscribers. Ten additional cycles verified that each open attached a subscription and every close released it.
 
-An additional 200-cycle run with 100 notifications and two accounts recorded
-44.72 MiB after cycle 100 and 47.85 MiB after cycle 200, with a peak checkpoint
-of 49.41 MiB at cycle 180. The run used shorter idle windows.
-[Cycle follow-up data](inbox-cycle-check.json)
+An additional 200-cycle run with 100 notifications and two accounts recorded 44.72 MiB after cycle 100 and 47.85 MiB after cycle 200, with a peak checkpoint of 49.41 MiB at cycle 180. The run used shorter idle windows. [Cycle follow-up data](inbox-cycle-check.json)
 
-The [baseline process](baseline.json) had the same fixture sizes and left the menu bar,
-polling and panel disabled. Its recorded mean footprint versus this run's
-cold idle was 6.87 → 9.81 MiB at 0 notifications, 7.06 → 10.43 MiB at 100, and
-8.09 → 12.62 MiB at 1,000. These measurements include different features and
-sampling durations.
+The [baseline process](baseline.json) had the same fixture sizes and left the menu bar, polling and panel disabled. Its recorded mean footprint versus this run's cold idle was 6.87 → 9.81 MiB at 0 notifications, 7.06 → 10.43 MiB at 100, and 8.09 → 12.62 MiB at 1,000. These measurements include different features and sampling durations.
 
-At a constant 100 notifications, the two-account case differed from the
-one-account case by −0.03 MiB before opening and −1.57 MiB after closing.
-Those differences describe one pair of runs. The measurements
-exclude live GitHub traffic, authentication with real credentials and
-delivery of macOS notifications.
+At a constant 100 notifications, the two-account case differed from the one-account case by −0.03 MiB before opening and −1.57 MiB after closing. Those differences describe one pair of runs. The measurements exclude live GitHub traffic, authentication with real credentials and delivery of macOS notifications.
