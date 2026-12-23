@@ -72,12 +72,14 @@ For later Homebrew updates, run `brew upgrade --cask ddupg/ddupg/ooblo`.
 The new sidebar is not included in the public 0.1.0 release. Hover over the
 version in the sidebar to see the build number.
 
-Choose **Connect an account** in the empty
-inbox or **Settings → Accounts**. With one provider, the connection action
+Choose **Connect an account** in the empty inbox or **Settings → Accounts**.
+With one provider, the connection action
 opens the token field directly. With several providers, use the **Add** button
 under the service you want. For GitHub, use the link next to the field to
 create a classic personal access token with the `notifications` scope. Paste
 it into Ooblo and select **Connect**. Ooblo stores the token in Keychain.
+
+<img src="account-setup.png" alt="GitHub token field in Accounts" width="720">
 
 - **Accounts** groups connections by provider. Reconnect or disconnect the
   specific account here.

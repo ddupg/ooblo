@@ -153,7 +153,9 @@ final class AppContainer: NSObject, NSWindowDelegate {
             window.center()
             settingsWindow = window
         }
-        if request == .addAccount || (settings.accounts.isEmpty && settingsWindow?.isVisible != true) {
+        let firstConnection = settings.accounts.isEmpty && settingsWindow?.isVisible != true
+        // Changing pages tears down the sheet presenter and its unsaved draft.
+        if settingsWindow?.attachedSheet == nil, request == .addAccount || firstConnection {
             settingsNavigation?.addAccount(from: settings.providers)
         }
         NSApp.activate()

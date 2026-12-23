@@ -64,6 +64,7 @@ enum AccountSettingsTests {
             throw error
         }
         try await checkProviders()
+        try checkAccountNavigation()
         try checkPreferences()
         try checkApplicationShortcuts()
         print(
@@ -148,6 +149,22 @@ enum AccountSettingsTests {
         try check(await restored.disconnect(first.id), "disconnect one provider")
         try check(try await right.token(for: second.id) == "second", "keep other provider token")
         try check(await restarted.snapshot().accounts.map(\.id) == [second.id], "keep other provider account")
+    }
+
+    @MainActor
+    private static func checkAccountNavigation() throws {
+        let provider = source(MemoryCredentials())
+        let other = source(MemoryCredentials(), definition: ProviderDefinition(id: ProviderID("other"), name: "Other"))
+        let navigation = SettingsNavigation()
+        navigation.page = .integrations
+        navigation.addAccount(from: [provider])
+        try check(navigation.page == .accounts, "connect routes an open window to Accounts")
+        try check(navigation.editor == .add(provider.id), "show the only provider's token field directly")
+        navigation.editor = .reconnect(AccountID(providerID: provider.id, stableID: "1"))
+        navigation.page = .inbox
+        try check(navigation.editor == nil, "leaving Accounts clears the credential editor")
+        navigation.addAccount(from: [provider, other])
+        try check(navigation.page == .accounts && navigation.editor == nil, "let the user choose a provider")
     }
 
     @MainActor

@@ -47,10 +47,14 @@ struct IntegrationsView: View {
             }
             if let error = problem { Text(error).foregroundStyle(.red) }
             if !records.isEmpty {
-                SettingsGroup(title: "Recent deliveries on this Mac") {
-                    ForEach(records.reversed()) { record in
-                        if let rule = model.rules.first(where: { $0.id == record.ruleID }) {
-                            LabeledContent(rule.name) {
+                let names = Dictionary(uniqueKeysWithValues: model.rules.map { ($0.id, $0.name) })
+                let recent = records.reversed().compactMap { record in
+                    names[record.ruleID].map { (record: record, name: $0) }
+                }
+                if !recent.isEmpty {
+                    SettingsGroup(title: "Recent deliveries on this Mac") {
+                        ForEach(recent, id: \.record.id) { record, name in
+                            LabeledContent(name) {
                                 Text(
                                     "\(record.summary) · \(record.attempts) \(record.attempts == 1 ? "attempt" : "attempts")"
                                 )
@@ -75,8 +79,8 @@ struct IntegrationsView: View {
             titleVisibility: .visible, presenting: removal
         ) { rule in
             Button("Delete \(rule.name)", role: .destructive) { perform { try await model.delete(rule) } }
-        } message: { _ in
-            Text("Pending deliveries for this rule will stop.")
+        } message: { rule in
+            Text("Pending deliveries for this rule on \(sourceLabel(for: rule.scope)) will stop.")
         }
     }
 
