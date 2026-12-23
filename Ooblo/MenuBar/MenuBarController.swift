@@ -47,7 +47,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private let makeContent: ((NSSize) -> NSViewController)?
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var popover: NSPopover?
-    private var outsideClickMonitor: Any?
+    private var dismissalMonitors: [Any] = []
     private var activationObserver: (any NSObjectProtocol)?
     private var icon = StatusIcon()
     private var unreadCount = 0
@@ -161,7 +161,8 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         let content = makeContent(limit)
         let fittingSize = content.view.fittingSize
         let panel = NSPopover()
-        panel.behavior = .transient
+        // Let the status button toggle the panel without AppKit dismissing it on mouse-down first.
+        panel.behavior = .applicationDefined
         panel.animates = false
         panel.contentViewController = content
         // Anchor the window with the final content size before SwiftUI lays out the hosting view.
@@ -187,12 +188,27 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     }
 
     private func observeDismissal(of panel: NSPopover) {
+        let mouseDown: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let localMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: mouseDown.union(.keyDown)
+        ) { [weak self, weak panel] event in
+            guard let panel, let panelWindow = panel.contentViewController?.view.window else { return event }
+            if event.type == .keyDown {
+                if event.window === panelWindow, event.charactersIgnoringModifiers == "\u{1B}" {
+                    panel.performClose(nil)
+                    return nil
+                }
+            } else if let clickedWindow = event.window, clickedWindow !== panelWindow {
+                let isToggleClick = event.type == .leftMouseDown && clickedWindow === self?.statusItem.button?.window
+                if !isToggleClick { panel.performClose(nil) }
+            }
+            return event
+        }
         // An outside click can dismiss the popover without activating another app.
-        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        ) { [weak panel] _ in
+        let globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouseDown) { [weak panel] _ in
             Task { @MainActor in panel?.performClose(nil) }
         }
+        dismissalMonitors = [localMonitor, globalMonitor].compactMap { $0 }
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak panel] notification in
@@ -204,10 +220,8 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     }
 
     private func removeDismissalObservers() {
-        if let outsideClickMonitor {
-            NSEvent.removeMonitor(outsideClickMonitor)
-            self.outsideClickMonitor = nil
-        }
+        dismissalMonitors.forEach(NSEvent.removeMonitor)
+        dismissalMonitors.removeAll()
         if let activationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
             self.activationObserver = nil
