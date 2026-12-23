@@ -1,15 +1,40 @@
-# Ooblo 0.1 release candidate
+# Releasing Ooblo
 
-Ooblo 0.1 provides a native menu bar inbox for multiple GitHub accounts on
-macOS 14 and later, on Apple Silicon and Intel.
+## Rehearse in GitHub Actions
 
-- Browse by account or repository, switch to a timeline, and filter mentions
-  and review requests.
-- Mark notifications as read individually, by group, or across selected accounts.
-- Connect accounts using a classic GitHub personal access token with the
-  `notifications` scope. Credentials stay in Keychain.
+Run **Release → Run workflow** on `main`. A manual run only uploads the
+`ooblo-macos` Actions artifact, even if the selected ref is a tag. It contains
+the universal ZIP, its SHA-256 file, `build-info.txt`, and a preview of
+`ooblo.rb` pointing at the planned release URL. Check the version, build number,
+source commit and signature in the build record.
 
-## Build a candidate
+Ooblo uses an ad hoc signature and requires no Apple credentials.
+Apple has not notarized the app. [Gatekeeper](https://support.apple.com/en-us/102445)
+may block the downloaded app on first launch, including installations via
+Homebrew. The release notes include this warning.
+
+## Publish
+
+1. Prepare the version and build number in the Xcode project on `main`.
+   Rehearse and verify the candidate before tagging.
+2. Confirm that `ddupg/homebrew-ddupg` has `update-ooblo.yml` on its default
+   branch and set the Ooblo Actions secret `HOMEBREW_DDUPG_DISPATCH_TOKEN`.
+   A fine-grained token needs Contents write and Actions read on the tap.
+3. Push a new `vMAJOR.MINOR.PATCH` tag on the reviewed commit. The workflow
+   checks ancestry against `main`, runs the full checks, and requires the tag
+   to match the built app's version. It verifies the ZIP and checks the remote
+   tag against the packaged commit before creating the GitHub Release with
+   generated notes, `Ooblo-<version>-macos.zip` and its `.zip.sha256`.
+4. Check the **update-homebrew-tap** job. It sends `ooblo_release_published`
+   with `tag_name`, `version`, `source_repo` and `dispatch_id` in `client_payload`.
+   The tap run title must end in `(<dispatch_id>)`. The job waits up to 20
+   minutes for that run to succeed.
+
+If the tap fails, the GitHub Release is already public. Inspect the downstream
+run and the Cask before retrying. Fix the tap or its token and re-run only the
+failed job. Keep the published tag and assets unchanged.
+
+## Build locally
 
 Use a clean checkout with Xcode 27.3 and run the checks before packaging.
 
@@ -23,23 +48,9 @@ build record, and local Cask under a new directory in `.build/Release`. The loca
 Cask uses the candidate on this machine. The script checks the checksum,
 architectures and signature of a fresh extraction in `verified`.
 
-Only a notarized archive that passes ticket validation and Gatekeeper assessment
-gets a `distribution` Cask template. The template references the planned GitHub
-release asset. Generating it does not publish a release or installable tap.
-
-The default build uses an ad hoc signature for local verification. To build a
-distribution candidate, provide a **Developer ID Application** identity and a
-notarytool Keychain profile already configured for your Apple Developer account.
-
-```sh
-OOBLO_DEVELOPER_ID='Developer ID Application: Your Name (TEAMID)' \
-OOBLO_NOTARY_PROFILE='ooblo-notary' \
-./scripts/package.sh
-```
-
-The distribution path submits the signed ZIP to Apple, staples the accepted
-ticket to the app, and computes the checksum from the resulting archive.
-[Apple notarization documentation](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+To preview the Cask with the planned release URL, run
+`OOBLO_ALLOW_ADHOC_DISTRIBUTION=1 ./scripts/package.sh`. This writes
+`distribution/ooblo.rb` in the candidate directory without publishing anything.
 
 ## Verify installation
 
@@ -57,27 +68,5 @@ ticket to the app, and computes the checksum from the resulting archive.
   `HOMEBREW_NO_AUTOREMOVE=1 brew uninstall --cask <owner>/<tap>/ooblo` to keep
   the rehearsal scoped to Ooblo. Remove the temporary tap.
   [Homebrew Cask Cookbook](https://docs.brew.sh/Cask-Cookbook)
-- For public distribution, verify the stapled ticket and Gatekeeper assessment,
-  then verify that the uploaded asset matches the Cask's checksum. Repeat the
-  direct and Homebrew install on a clean Mac account with the distribution asset.
-
-## Historical verification record
-
-The 0.1.0 build 1 candidate was built from clean source
-`2bce99cd4ef0550d651d69667a91cc75d1376c40` with Xcode 26.3 on macOS 15.7.1
-on Apple Silicon. The checks and Release build passed. The archive contains
-both `arm64` and `x86_64` slices.
-
-```text
-29bbe3d52bda4622540c5ff3baf4e86a5a5791c4c442292326544775b6c5ec09  Ooblo-0.1.0-macos.zip
-```
-
-The direct ZIP installation passed checksum and signature integrity
-verification. LaunchServices started the app as a menu bar agent, and the
-test copy was removed. The local Homebrew Cask installed and uninstalled the
-same archive using an isolated Applications directory.
-
-The archive has an ad hoc signature. Gatekeeper rejected the quarantined
-Homebrew copy, and public launch verification is pending a Developer ID
-Application certificate and Apple notarization.
-[Gatekeeper and notarization](https://support.apple.com/en-us/102445)
+- Verify the uploaded asset against the published Cask's checksum. Repeat both
+  installs on a clean Mac account.

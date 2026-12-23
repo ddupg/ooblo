@@ -21,12 +21,17 @@ app="$candidate/DerivedData/Build/Products/Release/Ooblo.app"
 info="$app/Contents/Info.plist"
 version="$(plutil -extract CFBundleShortVersionString raw "$info")"
 build="$(plutil -extract CFBundleVersion raw "$info")"
+if [[ -n "${OOBLO_RELEASE_TAG:-}" && "$OOBLO_RELEASE_TAG" != "v$version" ]]; then
+    echo "Tag $OOBLO_RELEASE_TAG does not match app version $version." >&2
+    exit 1
+fi
 ./scripts/verify-release.sh "$app"
 mkdir -p "$app/Contents/Resources"
 cp LICENSE "$app/Contents/Resources/LICENSE.txt"
 
 if [[ -n "$identity" ]]; then
-    codesign --force --options runtime --timestamp --sign "$identity" "$app"
+    codesign --force --options runtime --timestamp --sign "$identity" \
+        ${OOBLO_SIGNING_KEYCHAIN:+--keychain "$OOBLO_SIGNING_KEYCHAIN"} "$app"
     details="$(codesign --display --verbose=4 "$app" 2>&1)"
     if ! grep -q '^Authority=Developer ID Application:' <<< "$details"; then
         echo "Expected a Developer ID Application signature." >&2
@@ -45,7 +50,8 @@ ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
 
 notarized=no
 if [[ -n "$profile" ]]; then
-    xcrun notarytool submit "$archive" --keychain-profile "$profile" --wait
+    xcrun notarytool submit "$archive" --keychain-profile "$profile" \
+        ${OOBLO_SIGNING_KEYCHAIN:+--keychain "$OOBLO_SIGNING_KEYCHAIN"} --wait
     xcrun stapler staple "$app"
     ditto -c -k --sequesterRsrc --keepParent "$app" "$candidate/stapled.zip"
     mv "$candidate/stapled.zip" "$archive"
@@ -63,7 +69,11 @@ if [[ "$notarized" == yes ]]; then
     spctl --assess --type execute "$verified"
 fi
 
-/usr/bin/python3 - "$candidate" "$asset" "$version" "$notarized" <<'PY'
+distribution="$notarized"
+if [[ "$signature" == 'ad hoc' && "${OOBLO_ALLOW_ADHOC_DISTRIBUTION:-}" == 1 ]]; then
+    distribution=yes
+fi
+/usr/bin/python3 - "$candidate" "$asset" "$version" "$distribution" <<'PY'
 from pathlib import Path
 import sys
 
