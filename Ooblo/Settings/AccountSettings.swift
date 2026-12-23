@@ -114,3 +114,18 @@ final class AccountSettings {
         await coordinator.overview()
     }
 }
+
+extension Array where Element == NotificationAccount {
+    func forProvider(_ provider: ProviderID) -> [NotificationAccount] {
+        filter { $0.id.providerID == provider }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Provider headings already distinguish accounts from different services.
+    func label(for account: NotificationAccount) -> String {
+        let duplicate = contains {
+            $0.id.providerID == account.id.providerID && $0.id != account.id && $0.name == account.name
+        }
+        return duplicate ? "\(account.name) · \(account.id.stableID)" : account.name
+    }
+}

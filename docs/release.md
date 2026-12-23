@@ -70,3 +70,28 @@ To preview the Cask with the planned release URL, run
   [Homebrew Cask Cookbook](https://docs.brew.sh/Cask-Cookbook)
 - Verify the uploaded asset against the published Cask's checksum. Repeat both
   installs on a clean Mac account.
+
+## Homebrew and first launch
+
+See [Install Ooblo](installation.md) for the user steps. Test first launch
+on a clean Mac account separately from the Cask installation check. A valid
+checksum and an intact ad hoc signature do not imply Gatekeeper approval.
+Verify that **Connect an account** shows the credential field on a fresh
+install, then check account management and inbox visibility with two accounts.
+
+[Homebrew quarantines Cask downloads](https://docs.brew.sh/Homebrew-Security-and-Supply-Chain).
+For an unnotarized release, prefer a [Cask caveat](https://docs.brew.sh/Cask-Cookbook#stanza-caveats)
+that shows the user how to review the app at first launch. [TapKeys](https://github.com/scharfff/homebrew-tap/blob/main/Casks/tapkeys.rb)
+displays instructions. [a-bar](https://github.com/Jean-Tinland/homebrew-a-bar/blob/main/Casks/a-bar.rb)
+removes quarantine during installation. Keep that decision with the user for Ooblo.
+
+### Suggested Cask message for ad hoc builds
+
+> Apple has not notarized Ooblo. If macOS blocks the first launch and you trust
+> this download, go to System Settings → Privacy & Security, find Ooblo and
+> choose Open Anyway.
+
+The current Cask has no such message. If adding it, update both the
+[Tap generator](https://github.com/ddupg/homebrew-ddupg/blob/main/scripts/update_ooblo_cask.rb)
+and the [local preview](../packaging/ooblo.rb.in). Verify both against the
+same ZIP and remove the warning for notarized releases.
