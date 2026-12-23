@@ -44,7 +44,7 @@ Use a clean checkout with Xcode 27.3 and run the checks before packaging.
 ```
 
 The script builds a universal Release app and creates a ZIP, a SHA-256 file, a
-build record, and local Cask under a new directory in `.build/Release`. The local
+build record, and a local Cask under a new directory in `.build/Release`. The local
 Cask uses the candidate on this machine. The script checks the checksum,
 architectures and signature of a fresh extraction in `verified`.
 
@@ -63,35 +63,13 @@ To preview the Cask with the planned release URL, run
   Git repository. Tap that repository with `brew tap <owner>/<tap> <path>`. If
   the installed Homebrew requires explicit trust, use
   `brew trust --cask <owner>/<tap>/ooblo` for the generated Cask.
-  Install `<owner>/<tap>/ooblo` with `brew install --cask --appdir <test-app-dir>`.
+  Install it with `brew install --cask --appdir=<test-app-dir> <owner>/<tap>/ooblo`.
   Check the installed app, then uninstall it with
   `HOMEBREW_NO_AUTOREMOVE=1 brew uninstall --cask <owner>/<tap>/ooblo` to keep
   the rehearsal scoped to Ooblo. Remove the temporary tap.
   [Homebrew Cask Cookbook](https://docs.brew.sh/Cask-Cookbook)
 - Verify the uploaded asset against the published Cask's checksum. Repeat both
-  installs on a clean Mac account.
-
-## Homebrew and first launch
-
-See [Install Ooblo](installation.md) for the user steps. Test first launch
-on a clean Mac account separately from the Cask installation check. A valid
-checksum and an intact ad hoc signature do not imply Gatekeeper approval.
-Verify that **Connect an account** shows the credential field on a fresh
-install, then check account management and inbox visibility with two accounts.
-
-[Homebrew quarantines Cask downloads](https://docs.brew.sh/Homebrew-Security-and-Supply-Chain).
-For an unnotarized release, prefer a [Cask caveat](https://docs.brew.sh/Cask-Cookbook#stanza-caveats)
-that shows the user how to review the app at first launch. [TapKeys](https://github.com/scharfff/homebrew-tap/blob/main/Casks/tapkeys.rb)
-displays instructions. [a-bar](https://github.com/Jean-Tinland/homebrew-a-bar/blob/main/Casks/a-bar.rb)
-removes quarantine during installation. Keep that decision with the user for Ooblo.
-
-### Suggested Cask message for ad hoc builds
-
-> Apple has not notarized Ooblo. If macOS blocks the first launch and you trust
-> this download, go to System Settings → Privacy & Security, find Ooblo and
-> choose Open Anyway.
-
-The current Cask has no such message. If adding it, update both the
-[Tap generator](https://github.com/ddupg/homebrew-ddupg/blob/main/scripts/update_ooblo_cask.rb)
-and the [local preview](../packaging/ooblo.rb.in). Verify both against the
-same ZIP and remove the warning for notarized releases.
+  installation methods on a clean Mac account.
+- Follow the [first launch instructions](installation.md#first-launch). Check
+  that **Connect an account** opens the token field and that read preferences
+  can be set independently for two accounts.

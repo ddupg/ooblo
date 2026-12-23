@@ -1,9 +1,8 @@
-# Install Ooblo on macOS
+# Install and set up Ooblo
 
-Ooblo runs on Apple Silicon and Intel Macs with macOS 14 or later. The
-[0.1.0 release](https://github.com/ddupg/ooblo/releases/tag/v0.1.0) is ad hoc
-signed and has not been notarized by Apple. macOS may block the first launch
-even after Homebrew reports a successful installation.
+Ooblo requires macOS 14 or later on Apple Silicon or Intel. Use
+[Homebrew](#install-with-homebrew) or [download a ZIP](#install-from-a-zip),
+then [open Ooblo](#first-launch) and [connect GitHub](#connect-github).
 
 ## Install with Homebrew
 
@@ -11,85 +10,60 @@ even after Homebrew reports a successful installation.
 brew install --cask ddupg/ddupg/ooblo
 ```
 
-If Homebrew asks you to trust the third-party Cask, review
-[the Cask](https://github.com/ddupg/homebrew-ddupg/blob/main/Casks/ooblo.rb)
-and its download URL first. If you trust it, run
-`brew trust --cask ddupg/ddupg/ooblo` and retry the installation. This grants
-Homebrew permission to load the Cask. macOS checks the app separately.
+If Homebrew asks you to trust a third-party cask, review
+[the cask and its download URL](https://github.com/ddupg/homebrew-ddupg/blob/main/Casks/ooblo.rb).
+If you trust the source, run `brew trust --cask ddupg/ddupg/ooblo` and retry.
+macOS checks the app separately on first launch.
 
-If Homebrew reports an existing app at `/Applications/Ooblo.app`, quit Ooblo
-and check `brew list --cask --versions ooblo`. If Homebrew has no record of it,
-move the old app out of Applications before retrying. Keep your account settings
-and Keychain entries. Removing them is unnecessary for an upgrade.
+If Homebrew reports an existing `/Applications/Ooblo.app`, quit Ooblo and
+run `brew list --cask --versions ooblo`. If the app was installed manually,
+move that copy out of Applications before retrying. Keep your settings
+and Keychain entries.
 
-## Install from a release ZIP
+To update a Homebrew installation, quit Ooblo and run
+`brew upgrade --cask ddupg/ddupg/ooblo`.
 
-Download the ZIP and its matching `.zip.sha256` file from the same
-[release](https://github.com/ddupg/ooblo/releases). In the download directory,
-check the archive before opening it. For 0.1.0, run
+## Install from a ZIP
+
+Download the macOS ZIP and its matching `.zip.sha256` file from the same [GitHub release](https://github.com/ddupg/ooblo/releases/latest). Put both files in an empty folder, then run this command from that folder.
 
 ```sh
-shasum -a 256 -c Ooblo-0.1.0-macos.zip.sha256
+shasum -a 256 -c Ooblo-*-macos.zip.sha256
 ```
 
-Stop if the check fails. A match confirms the archive matches the published
-checksum. It does not verify the publisher's identity or scan for malware.
+Stop if the check fails. An `OK` result confirms that the ZIP matches the published checksum. It cannot verify the publisher’s identity.
+
 Extract the ZIP and move `Ooblo.app` to Applications.
 
 ## First launch
 
-Open Ooblo from Applications. Look for the eyes in the menu bar.
+Open Ooblo from Applications. Click the eyes in the menu bar to open the inbox.
 
-If macOS says Apple cannot verify Ooblo is free of malware, proceed only if
-you trust the source and have verified the download.
+Apple has not notarized Ooblo. If macOS says Apple cannot verify
+that Ooblo is free of malware, proceed only if you trust the download.
 
-1. Dismiss the warning with **Done**.
-2. Go to **System Settings → Privacy & Security**. Scroll to **Security**.
-3. Find the message naming **Ooblo** and click **Open Anyway**. If it is
-   missing, try opening Ooblo from Applications again, then return here.
-4. Authenticate if prompted and confirm **Open**. This exception applies to
-   Ooblo. An update may prompt you again.
+1. Dismiss the warning and open **System Settings → Privacy & Security**.
+2. Under **Security**, find the message naming Ooblo and click **Open Anyway**.
+   If the message is missing, try opening Ooblo again and return here.
+3. Authenticate if prompted and confirm **Open**. The exception applies to Ooblo.
 
-If the warning says the app **will damage your computer** or is **damaged**,
-stop. Follow [Apple's safety guidance](https://support.apple.com/en-us/102445).
-Do not disable Gatekeeper.
+If macOS says the app **will damage your computer** or **is damaged**, stop
+and follow [Apple’s safety guidance](https://support.apple.com/en-us/102445).
 
-## Check the installed build
+## Connect GitHub
 
-```sh
-brew list --cask --versions ooblo
-plutil -extract CFBundleVersion raw /Applications/Ooblo.app/Contents/Info.plist
-```
+1. Click **Connect an account** in the empty inbox. To add another account,
+   open the account menu in the inbox and choose **Add account**.
+2. In your browser, sign in to the GitHub.com account you want to connect.
+   [Create a classic personal access token](https://github.com/settings/tokens/new?scopes=notifications)
+   with only the [`notifications` scope](https://docs.github.com/en/rest/activity/notifications).
+   This lets Ooblo read notifications and mark them as read. Leave `repo` unchecked.
+3. Paste the token into Ooblo and click **Connect**. Ooblo saves it in
+   macOS Keychain. Use a separate token for each account.
 
-The public 0.1.0 build is **2**. An earlier candidate also reports 0.1.0 but
-has build number **1**. Quit any running copy and open the installed app from
-Applications. The published build 2 has **General** and **Integrations** in Settings.
+When a token expires, open **Settings → Accounts** and click **Reconnect** next to that account.
 
-For later Homebrew updates, run `brew upgrade --cask ddupg/ddupg/ooblo`.
+<img src="account-setup.png" alt="GitHub token field in the Accounts pane" width="720">
 
-## Connect an account (upcoming release)
-
-The new sidebar is not included in the public 0.1.0 release. Hover over the
-version in the sidebar to see the build number.
-
-Choose **Connect an account** in the empty inbox or **Settings → Accounts**.
-With one provider, the connection action
-opens the token field directly. With several providers, use the **Add** button
-under the service you want. For GitHub, use the link next to the field to
-create a classic personal access token with the `notifications` scope. Paste
-it into Ooblo and select **Connect**. Ooblo stores the token in Keychain.
-
-<img src="account-setup.png" alt="GitHub token field in Accounts" width="720">
-
-- **Accounts** groups connections by provider. Reconnect or disconnect the
-  specific account here.
-- **Inbox** sets the default read visibility for each supported provider.
-  An individual account can override it or inherit it with **Use default**.
-- **Notifications** controls system alerts on this Mac.
-- **Integrations** controls webhook delivery separately. Choose **Add Webhook**,
-  select the source account if there are several, and follow the
-  [Orca example](integrations/orca.md).
-
-If 0.1.0 shows two GitHub inbox headings and no account controls, the window
-has a rendering issue. Reinstalling the same build or creating another token
-will not restore the controls.
+See [read status and preferences](configuration.md), [webhook setup](integrations/webhooks.md)
+and [what Ooblo stores](../SECURITY.md).

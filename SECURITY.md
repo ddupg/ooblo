@@ -1,26 +1,42 @@
 # Privacy and security
 
-Ooblo talks directly to GitHub.com. The classic token's `notifications` scope
+Ooblo syncs directly with GitHub.com. The classic token's `notifications` scope
 allows reading and updating the notification inbox. Use a separate token for
 each account and choose an expiration date. Keep it out of screenshots, logs
 and bug reports.
 
-- Ooblo keeps the token and account metadata in macOS Keychain. It uses an
-  ephemeral HTTP session with URL caching and cookies disabled. Inbox content
-  stays in memory. Browser history is managed by your browser.
-- User defaults store display preferences, account identifiers for overrides
-  and whether system notifications are enabled.
-- System notifications are optional. If enabled, macOS may display the account
-  name and a notification title, including a private repository's content.
-  For click handling, the system also receives the provider and account IDs.
-  A single alert includes the item ID and timestamp. Ooblo looks up the
-  destination in the current account snapshot when you click. Summary alerts
-  open that account's local inbox without changing read state.
-  Check notification previews and Lock Screen settings before enabling alerts.
-- Disconnecting removes the local credential, the account's live inbox and its
-  display override. Already delivered alerts may remain in Notification Center.
-  Clear them there if needed. To invalidate the token at GitHub, delete it in
-  [personal access token settings](https://github.com/settings/tokens).
+## What Ooblo stores
+
+- Ooblo stores GitHub tokens and account details in macOS Keychain. Webhook
+  URLs and optional bearer tokens are stored separately in Keychain.
+- The [configuration file](docs/configuration.md#configuration-file) can
+  include account IDs, rule names, filter values and repository names. Check
+  it for private information before sharing it.
+- Ooblo holds the inbox and recent delivery results in memory. Your browser
+  manages its own history when you open a link.
+
+## What can be shared
+
+- **System notifications** can show the account name and a private thread
+  title on the Lock Screen. macOS also receives the identifiers needed to
+  open the notification. Review your notification preview settings.
+- **Webhooks** send matching activity to the destination you choose. The
+  [payload](docs/integrations/webhooks.md#event-format) can include private
+  titles, links, repository names and account identifiers. An empty filter
+  list matches every new update for the account. Limit the scope in Ooblo
+  before enabling a rule. Turning off macOS alerts does not stop webhooks.
+
+## Disconnect an account
+
+Disconnecting removes the GitHub token from Keychain, clears the account’s
+local inbox and removes its read preference override. Its webhook rules
+remain configured and can resume if you reconnect the same account.
+Delete rules you no longer need in **Settings → Integrations**.
+Disconnecting cannot recall delivered requests or clear alerts already in
+Notification Center.
+
+To revoke a GitHub token, delete it in
+[personal access token settings](https://github.com/settings/tokens).
 
 ## Reporting a vulnerability
 

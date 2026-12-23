@@ -1,15 +1,4 @@
-# Release inbox verification
-
-## Functional checks
-
-`./scripts/check.sh` exercises the Release build, 18 Swift package tests,
-account settings and menu bar behavior. The integrated HTTP fixture authenticates
-two accounts, loads a paginated inbox, checks repository and timeline
-membership and the expected PR URL, and marks scoped notifications as read.
-A failed write leaves that account unread, a retry affects only that account,
-and the next poll reconciles both accounts. Other fixtures cover rate limiting,
-credential errors, cancellation, and network and wake recovery. The settings
-harness also passed against an isolated macOS Keychain service.
+# Inbox performance results
 
 ## Measurement
 
@@ -57,22 +46,14 @@ An additional 200-cycle run with 100 notifications and two accounts recorded
 of 49.41 MiB at cycle 180. The run used shorter idle windows.
 [Cycle follow-up data](inbox-cycle-check.json)
 
-The original M1 process had the same fixture sizes and left the menu bar,
+The [baseline process](baseline.json) had the same fixture sizes and left the menu bar,
 polling and panel disabled. Its recorded mean footprint versus this run's
 cold idle was 6.87 → 9.81 MiB at 0 notifications, 7.06 → 10.43 MiB at 100, and
 8.09 → 12.62 MiB at 1,000. These measurements include different features and
 sampling durations.
-[M1 data](baseline.json)
 
 At a constant 100 notifications, the two-account case differed from the
 one-account case by −0.03 MiB before opening and −1.57 MiB after closing.
-Those differences describe one pair of runs. For one account, the mean was
-10.45 MiB cold and 27.56 MiB after closing, against a 20 MiB challenge target.
-The higher mean CPU reading was 0.00186% against a 0.05% target.
-
-## Release assessment
-
-The fixture tests support preparing a local candidate. Live GitHub traffic,
-credential behavior against real accounts, and OS delivery of notifications
-after user permission are outside these measurements. Developer ID signing and
-Gatekeeper verification are part of the distribution rehearsal.
+Those differences describe one pair of runs. The measurements
+exclude live GitHub traffic, authentication with real credentials and
+delivery of macOS notifications.

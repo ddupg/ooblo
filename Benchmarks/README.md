@@ -120,7 +120,7 @@ measures idle before and after the first open, then opens and closes the popover
 100 times and marks up to 100 unread notifications as read. Each close checks that
 the hosting controller and snapshot subscription are released. The single-account workload
 uses the same total of 100 notifications as the dual-account workload.
-[Release verification results](inbox-release.md)
+[Inbox performance results](inbox-release.md)
 
 Use `--scenario 100 --cycles 200 --seconds 15` to examine a longer series of
 open and close cycles with short idle windows. The 125-second command

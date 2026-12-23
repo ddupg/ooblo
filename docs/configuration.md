@@ -1,25 +1,42 @@
 # Preferences
 
-Settings saves changes atomically to `~/.config/ooblo/config.json`. If the
+## Read status
+
+The inbox starts with **Unread only**. In **Settings → Inbox**, choose **Read and unread**
+to include history for all GitHub accounts or override the default for one
+account. History may take until the next sync to appear. The menu bar count
+always shows unread notifications.
+
+Opening a notification can mark it as read on GitHub. When macOS accepts a
+direct link or a resolved release link, Ooblo requests the change for the
+account that received the notification. Your browser may be signed in to a
+different account. Ooblo can’t tell whether the page loaded. **Open in inbox**
+leaves the notification unchanged.
+
+## System notifications
+
+Enable **Show system notifications** in **Settings → Notifications** and allow Ooblo to send
+alerts in macOS. Turning off alerts leaves [webhooks](integrations/webhooks.md)
+running.
+
+## Configuration file
+
+Ooblo saves your preferences in `~/.config/ooblo/config.json`. If the
 app receives an absolute `XDG_CONFIG_HOME`, it uses
 `$XDG_CONFIG_HOME/ooblo/config.json` instead. Quit the app before editing
 this UTF-8 file and relaunch to load edits.
 
-Start with `{"version":1}` for the defaults. See the [example](../examples/config.json),
-[JSON Schema](../schemas/config.v1.schema.json) and [test files](../examples/fixtures)
-(files starting with `invalid-` must fail validation).
+Start with `{"version":1}` for the defaults. See the [example](../examples/config.json) and
+[JSON Schema](../schemas/config.v1.schema.json).
 
-- `notifications.enabled` enables system alerts. It defaults to false.
-  macOS notification permission is still required.
+- `notifications.enabled` controls system alerts and defaults to false.
 - `providers` maps provider IDs to inbox preferences. Within each provider,
   `show_read_by_account` maps stable account IDs (strings) to booleans.
   An explicit value takes precedence over `show_read`. Remove an override
   to inherit the provider value. The default is unread only.
-- Accounts and tokens stay in Keychain. The example account ID is fictitious.
 
-When no file exists, Ooblo imports existing inbox and alert preferences once
-and removes the old keys only after saving. With no preferences to import,
-the file is created on the first change. An existing file takes precedence.
+If you can’t find the file, change a setting to create it. Ooblo imports older inbox and alert preferences only when the file is missing.
+
 Malformed JSON, unknown fields and unsupported versions leave the file intact.
 Ooblo uses defaults and reports the problem in Settings. Fix the file or
 upgrade and relaunch to enable saving. A failed save keeps the previous settings.
