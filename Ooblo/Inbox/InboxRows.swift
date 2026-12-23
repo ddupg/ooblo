@@ -201,11 +201,7 @@ struct InboxRows: View {
             openURL(url)
             return
         }
-        // Launch Services can report acceptance off the main actor.
-        openURL(url) { @Sendable accepted in
-            guard accepted else { return }
-            Task { _ = await markReadOnOpen([target]) }
-        }
+        openURL(url, completion: InboxReadState.openCompletion(for: target, using: markReadOnOpen))
     }
 
     private func row(_ item: InboxNotification, showAccount: Bool, showsReadAction: Bool) -> some View {
