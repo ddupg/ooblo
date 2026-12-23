@@ -13,7 +13,8 @@ public actor GitHubSession: ProviderSession {
         activityFields: GitHubActivityMetadata.fields,
         groupingDefinitions: [
             GroupingDefinition(id: repositoryGroupingID, name: "Repository", icon: "repo", isDefault: true)
-        ]
+        ],
+        inboxDetails: GitHubActivityMetadata.inboxDetails
     )
 
     public nonisolated let account: NotificationAccount
@@ -180,6 +181,26 @@ public actor GitHubSession: ProviderSession {
         try await verifyRestoredCredentials()
         let (data, _) = try await client.request(endpoint, accepting: [200])
         return try release.releaseWebURL(from: data)
+    }
+
+    public func resolveInboxDetail(_ key: String, for id: NotificationID) async throws -> String? {
+        guard id.accountID == account.id else { throw ProviderSessionError.wrongAccount }
+        guard let endpoint = URL(string: key),
+            GitHubNotificationLink(endpoint: endpoint, kind: .issue) != nil
+                || GitHubNotificationLink(endpoint: endpoint, kind: .pullRequest) != nil
+        else { throw GitHubError.invalidResponse }
+        try await verifyRestoredCredentials()
+        let (data, _) = try await client.request(endpoint, accepting: [200])
+        let author = try JSONDecoder().decode(SubjectDetails.self, from: data).user?.login
+        return author.map { "@\($0)" }
+    }
+
+    private struct SubjectDetails: Decodable {
+        let user: SubjectAuthor?
+    }
+
+    private struct SubjectAuthor: Decodable {
+        let login: String
     }
 
     public func perform(

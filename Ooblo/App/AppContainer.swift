@@ -133,7 +133,10 @@ final class AppContainer: NSObject, NSWindowDelegate {
             },
             openSettings: { [weak self] in self?.showSettings($0) },
             markRead: { [coordinator] ids in await coordinator.markRead(ids) },
-            resolveLink: { [coordinator] id in try await coordinator.resolveLink(for: id) })
+            resolveLink: { [coordinator] id in try await coordinator.resolveLink(for: id) },
+            resolveInboxDetail: { [coordinator] id, key in
+                try await coordinator.resolveInboxDetail(key, for: id)
+            })
     }
 
     func showSettings(_ request: InboxView.SettingsRequest = .preferences) {

@@ -274,33 +274,30 @@ public actor NotificationCoordinator {
     }
 }
 extension NotificationCoordinator {
-    public func resolveLink(for id: NotificationID) async throws -> URL {
-        guard let link = store.notification(id)?.link else { throw NotificationLinkError.unavailable }
-        switch link {
-        case .direct(let url), .inbox(let url):
-            return url
-        case .deferred(let endpoint):
-            guard let connection = connections[id.accountID] else { throw NotificationLinkError.unavailable }
-            guard isOnline else { throw NotificationLinkError.offline }
-            if let error = connection.requestError(at: clock.now()) { throw error }
-            let url: URL
-            do {
-                url = try await connection.session.resolveLink(endpoint, for: id)
-            } catch {
-                guard var current = connections[id.accountID], current.registration == connection.registration,
-                    current.recordFailure(error, clock: clock)
-                else { throw error }
-                connections[id.accountID] = current
-                pump()
-                publish()
-                throw error
-            }
-            try Task.checkCancellation()
-            guard connections[id.accountID]?.registration == connection.registration,
-                store.notification(id)?.link == link
-            else { throw NotificationLinkError.unavailable }
-            return url
+    func requestDetails<Value: Sendable>(
+        for id: NotificationID, request: @Sendable (any ProviderSession) async throws -> Value
+    ) async throws -> Value {
+        try Task.checkCancellation()
+        guard let connection = connections[id.accountID] else { throw NotificationLinkError.unavailable }
+        guard isOnline else { throw NotificationLinkError.offline }
+        if let error = connection.requestError(at: clock.now()) { throw error }
+        let result: Value
+        do {
+            result = try await request(connection.session)
+        } catch {
+            guard var current = connections[id.accountID], current.registration == connection.registration,
+                current.recordFailure(error, clock: clock)
+            else { throw error }
+            connections[id.accountID] = current
+            pump()
+            publish()
+            throw error
         }
+        try Task.checkCancellation()
+        guard connections[id.accountID]?.registration == connection.registration else {
+            throw NotificationLinkError.unavailable
+        }
+        return result
     }
 
     public func markRead(_ targets: Set<ReadTarget>) async -> NotificationActionResults {

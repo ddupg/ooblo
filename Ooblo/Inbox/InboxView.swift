@@ -27,6 +27,7 @@ struct InboxView: View {
     private let openSettings: ((SettingsRequest) -> Void)?
     private let markRead: InboxReadState.Submit?
     private let resolveLink: ((NotificationID) async throws -> URL)?
+    private let resolveInboxDetail: ((NotificationID, String) async throws -> String?)?
 
     init(
         size: CGSize,
@@ -37,7 +38,8 @@ struct InboxView: View {
         refresh: ((InboxScope) -> Void)? = nil,
         openSettings: ((SettingsRequest) -> Void)? = nil,
         markRead: InboxReadState.Submit? = nil,
-        resolveLink: ((NotificationID) async throws -> URL)? = nil
+        resolveLink: ((NotificationID) async throws -> URL)? = nil,
+        resolveInboxDetail: ((NotificationID, String) async throws -> String?)? = nil
     ) {
         self.size = size
         self.navigation = navigation
@@ -48,6 +50,7 @@ struct InboxView: View {
         self.openSettings = openSettings
         self.markRead = markRead
         self.resolveLink = resolveLink
+        self.resolveInboxDetail = resolveInboxDetail
     }
 
     private var store: NotificationStore { data.store }
@@ -89,7 +92,8 @@ struct InboxView: View {
                         reading.confirmation = eligibleReadIDs(ids)
                         isConfirming = !reading.confirmation.isEmpty
                     },
-                    resolveLink: resolveLink)
+                    resolveLink: resolveLink, resolveInboxDetail: resolveInboxDetail,
+                    isOnline: data.sync?.isOnline != false)
             }
             Divider()
             if let receiveRead, presentation.canMarkRead || reading.isSubmitting || !reading.feedback.isEmpty {

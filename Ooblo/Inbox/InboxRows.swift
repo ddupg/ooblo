@@ -7,6 +7,16 @@ struct InboxRows: View {
         case failed(NotificationID)
     }
 
+    private struct DetailRequest: Hashable {
+        let id: NotificationID
+        let key: String
+    }
+
+    private struct VisibleDetail: Equatable {
+        let group: NotificationGroup.ID
+        let request: DetailRequest
+    }
+
     let store: NotificationStore
     let presentation: InboxPresentation
     let showAccounts: Bool
@@ -17,13 +27,19 @@ struct InboxRows: View {
     let markReadOnOpen: InboxReadState.Submit?
     let confirmRead: (Set<ReadTarget>) -> Void
     let resolveLink: ((NotificationID) async throws -> URL)?
+    let resolveInboxDetail: ((NotificationID, String) async throws -> String?)?
+    let isOnline: Bool
 
     @Environment(\.openURL) private var openURL
     @Environment(\.locale) private var locale
     @State private var linkState: LinkState?
+    @State private var pendingDetails: [VisibleDetail] = []
+    // Cache unavailable text too, so scrolling or switching filters does not repeat requests.
+    @State private var resolvedDetails: [DetailRequest: String?] = [:]
 
     var body: some View {
-        ScrollView {
+        let nextDetail = isOnline ? pendingDetails.first?.request : nil
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 5) {
                 ForEach(presentation.groups) { group in
                     if case .timeline = group.id {
@@ -41,6 +57,13 @@ struct InboxRows: View {
             .background(CompactInboxScroller())
         }
         .scrollBounceBehavior(.basedOnSize)
+        .task(id: nextDetail) {
+            guard let nextDetail, let resolveInboxDetail else { return }
+            let text = try? await resolveInboxDetail(nextDetail.id, nextDetail.key)
+            guard !Task.isCancelled, pendingDetails.first?.request == nextDetail else { return }
+            resolvedDetails.updateValue(text, forKey: nextDetail)
+            pendingDetails.removeAll { $0.request == nextDetail }
+        }
         .task(id: linkState) {
             guard case .opening(let id, let target) = linkState, let resolveLink else { return }
             do {
@@ -129,18 +152,19 @@ struct InboxRows: View {
     private func rows(_ group: NotificationGroup, showAccount: Bool) -> some View {
         ForEach(group.notificationIDs, id: \.self) { id in
             if let item = store.notification(id) {
-                notificationRow(item, showAccount: showAccount)
+                rowWithDetails(item, group: group.id, showAccount: showAccount)
                     .background(
                         isSelected(id) ? Color.accentColor.opacity(0.12) : .clear,
-                        in: RoundedRectangle(cornerRadius: 6))
+                        in: RoundedRectangle(cornerRadius: 6)
+                    )
                 Divider().padding(.leading, 12)
             }
         }
     }
 
-    private func notificationRow(_ item: InboxNotification, showAccount: Bool) -> some View {
+    private func notificationRow(_ item: InboxNotification, showAccount: Bool, details: [String]) -> some View {
         let markRead = !reading.isSelecting && item.canMarkRead ? submitRead : nil
-        let content = row(item, showAccount: showAccount, showsReadAction: markRead != nil)
+        let content = row(item, showAccount: showAccount, showsReadAction: markRead != nil, details: details)
         return Group {
             if reading.isSelecting {
                 Button {
@@ -203,9 +227,46 @@ struct InboxRows: View {
         }
         openURL(url, completion: InboxReadState.openCompletion(for: target, using: markReadOnOpen))
     }
+}
 
-    private func row(_ item: InboxNotification, showAccount: Bool, showsReadAction: Bool) -> some View {
-        HStack(spacing: 8) {
+extension InboxRows {
+    private func rowWithDetails(
+        _ item: InboxNotification, group: NotificationGroup.ID, showAccount: Bool
+    ) -> some View {
+        let fields = store.provider(item.id.accountID.providerID)?.inboxDetails(item) ?? []
+        let requests = fields.compactMap { field -> VisibleDetail? in
+            guard case .deferred(let key) = field else { return nil }
+            return VisibleDetail(group: group, request: DetailRequest(id: item.id, key: key))
+        }
+        let details = fields.compactMap { field -> String? in
+            switch field {
+            case .text(let text): text
+            case .deferred(let key): resolvedDetails[DetailRequest(id: item.id, key: key)] ?? nil
+            }
+        }
+        return notificationRow(item, showAccount: showAccount, details: details)
+            .onAppear { updateDetailRequests(from: [], to: requests) }
+            .onChange(of: requests) { previous, current in
+                updateDetailRequests(from: previous, to: current)
+            }
+            .onDisappear { updateDetailRequests(from: requests, to: []) }
+    }
+
+    private func updateDetailRequests(from previous: [VisibleDetail], to current: [VisibleDetail]) {
+        guard resolveInboxDetail != nil else { return }
+        if !previous.isEmpty {
+            pendingDetails.removeAll { previous.contains($0) && !current.contains($0) }
+        }
+        for detail in current where resolvedDetails.index(forKey: detail.request) == nil {
+            if !pendingDetails.contains(detail) { pendingDetails.append(detail) }
+        }
+    }
+
+    private func row(
+        _ item: InboxNotification, showAccount: Bool, showsReadAction: Bool, details: [String]
+    ) -> some View {
+        let detail = rowDetail(item, showAccount: showAccount, details: details)
+        return HStack(spacing: 8) {
             if reading.isSelecting && item.canMarkRead {
                 let selected = isSelected(item.id)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -222,7 +283,8 @@ struct InboxRows: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .help(item.title)
                 HStack(spacing: 6) {
-                    Text(rowDetail(item, showAccount: showAccount))
+                    Text(detail)
+                        .help(detail)
                     Spacer(minLength: 2)
                     rowTime(item.updatedAt)
                 }
@@ -236,9 +298,7 @@ struct InboxRows: View {
         .frame(height: 38)
         .contentShape(Rectangle())
     }
-}
 
-extension InboxRows {
     private func subjectIcon(_ icon: NotificationIcon?) -> some View {
         let image: Image =
             switch icon?.source {
@@ -273,19 +333,14 @@ extension InboxRows {
         .help(fullTime)
     }
 
-    private func rowDetail(_ item: InboxNotification, showAccount: Bool) -> String {
+    private func rowDetail(_ item: InboxNotification, showAccount: Bool, details: [String]) -> String {
         if !reading.isSelecting {
             if case .opening(item.id, _) = linkState { return "Opening…" }
             if linkState == .failed(item.id) { return "Couldn’t open link. Click to retry." }
         }
-        let reason: String
-        switch item.reason {
-        case .mention: reason = "Mentioned you"
-        case .reviewRequested: reason = "Review requested"
-        case .other(let label): reason = label.replacingOccurrences(of: "_", with: " ").capitalized
-        }
-        let account = showAccount ? store.displayName(for: item.id.accountID) : nil
-        let destination: String? = if case .inbox = item.link, !reading.isSelecting { "Open in inbox" } else { nil }
-        return [item.reference, destination, reason, account].compactMap { $0 }.joined(separator: " · ")
+        var parts = details
+        if case .inbox = item.link, !reading.isSelecting { parts.insert("Open in inbox", at: 0) }
+        if showAccount, let account = store.displayName(for: item.id.accountID) { parts.append(account) }
+        return parts.joined(separator: " · ")
     }
 }

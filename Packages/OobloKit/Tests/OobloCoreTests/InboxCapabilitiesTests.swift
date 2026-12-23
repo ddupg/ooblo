@@ -6,7 +6,8 @@ import Testing
     let feed = ProviderDefinition(id: ProviderID("feed"), name: "Feed")
     let reviews = ProviderDefinition(
         id: ProviderID("reviews"), name: "Reviews",
-        supportsReadStatus: true, filterReasons: [.reviewRequested])
+        supportsReadStatus: true, filterReasons: [.reviewRequested],
+        inboxDetails: { _ in [.text("main"), .text("Approval needed"), .deferred("job-status")] })
     var store = NotificationStore()
     for provider in [feed, reviews] {
         let id = AccountID(providerID: provider.id, stableID: "42")
@@ -17,6 +18,11 @@ import Testing
             actions: provider.supportsReadStatus ? [.markRead] : [])
         let snapshot = try NotificationSnapshot(accountID: id, notifications: [item])
         store.apply(NotificationSyncResult(update: .snapshot(snapshot)), to: registration)
+        let installedProvider = try #require(store.provider(id.providerID))
+        #expect(
+            installedProvider.inboxDetails(item)
+                == (provider.id == reviews.id
+                    ? [.text("main"), .text("Approval needed"), .deferred("job-status")] : []))
     }
     #expect(store.filterReasons(in: .all) == [.reviewRequested])
     #expect(store.supportsReadStatus(in: .all))

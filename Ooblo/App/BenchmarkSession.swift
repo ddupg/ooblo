@@ -33,7 +33,16 @@
             id: ProviderID("fixture"),
             name: "Fixture",
             supportsReadStatus: true, filterReasons: [.mention, .reviewRequested],
-            groupingDefinitions: [GroupingDefinition(id: "repository", name: "Repository", isDefault: true)])
+            groupingDefinitions: [GroupingDefinition(id: "repository", name: "Repository", isDefault: true)],
+            inboxDetails: { item in
+                let reason: String =
+                    switch item.reason {
+                    case .mention: "Mentioned you"
+                    case .reviewRequested: "Review requested"
+                    case .other(let label): label.replacingOccurrences(of: "_", with: " ").capitalized
+                    }
+                return [item.reference, reason].compactMap { $0 }.map(InboxDetail.text)
+            })
 
         nonisolated let account: NotificationAccount
         nonisolated var provider: ProviderDefinition { Self.definition }

@@ -31,7 +31,7 @@ private func configuration() throws -> Configuration {
         let owner = NotificationAccount(id: AccountID(providerID: provider.id, stableID: account), name: "Renamed")
         let metadata = GitHubActivityMetadata(
             repository: "example/probe", subjectType: "PullRequest", reason: reason,
-            reference: reference, destination: nil)
+            reference: reference, destination: nil, authorEndpoint: nil)
         let item = InboxNotification(
             id: NotificationID(accountID: owner.id, remoteID: "thread"), title: "Activity",
             activityMetadata: metadata, updatedAt: .now, reason: .mention, isUnread: false)

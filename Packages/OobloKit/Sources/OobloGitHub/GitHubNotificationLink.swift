@@ -30,6 +30,13 @@ struct GitHubNotificationLink {
         }
     }
 
+    var authorEndpoint: URL? {
+        switch kind {
+        case .issue, .pullRequest: endpoint
+        default: nil
+        }
+    }
+
     func destination(in repositoryURL: URL) -> NotificationLink? {
         guard matchesRepository(repositoryURL) else { return nil }
         guard let path = kind.paths.web else { return .deferred(endpoint) }
