@@ -12,8 +12,11 @@ public actor GitHubSession: ProviderSession {
         supportsReadStatus: true, filterReasons: [.mention, .reviewRequested],
         activityFields: GitHubActivityMetadata.fields,
         groupingDefinitions: [
-            GroupingDefinition(id: repositoryGroupingID, name: "Repository", icon: "repo", isDefault: true)
+            GroupingDefinition(
+                id: repositoryGroupingID, name: "Repository", icon: "repo", isDefault: true,
+                supportsScopedMarkRead: true)
         ],
+        supportsAccountMarkRead: true,
         inboxDetails: GitHubActivityMetadata.inboxDetails
     )
 
@@ -203,6 +206,24 @@ public actor GitHubSession: ProviderSession {
         let login: String
     }
 
+    private func nextPage(after response: HTTPURLResponse, endpoint: URL) throws -> URL? {
+        guard let links = response.value(forHTTPHeaderField: "Link"),
+            let match = links.firstMatch(of: #/<([^>]+)>\s*;\s*rel="next"/#)
+        else { return nil }
+        guard let url = URL(string: String(match.1)), url.scheme == endpoint.scheme,
+            url.host == endpoint.host, url.port == endpoint.port, url.path == endpoint.path,
+            url.user == nil, url.password == nil, url.fragment == nil
+        else { throw GitHubError.invalidPagination }
+        return url
+    }
+
+    private struct User: Decodable {
+        let id: Int64
+        let login: String
+    }
+}
+
+extension GitHubSession {
     public func perform(
         _ operation: NotificationOperation, on ids: Set<NotificationID>
     ) async -> NotificationActionResults {
@@ -228,17 +249,7 @@ public actor GitHubSession: ProviderSession {
 
             let url = GitHubClient.origin.appending(path: "notifications/threads").appending(path: id.remoteID)
             do {
-                try await verifyRestoredCredentials()
-                // Space mutating requests even across separate submissions from the panel.
-                if let nextWrite {
-                    try await ContinuousClock().sleep(until: nextWrite)
-                }
-                try Task.checkCancellation()
-                defer { nextWrite = .now + .seconds(1) }
-                #if DEBUG
-                    pollMetrics.recordWrite()
-                #endif
-                _ = try await client.request(url, method: "PATCH", accepting: [205, 304])
+                _ = try await write(url, method: "PATCH", accepting: [205, 304])
                 results[id] = .success(())
             } catch {
                 results[id] = .failure(error)
@@ -254,19 +265,47 @@ public actor GitHubSession: ProviderSession {
         return results
     }
 
-    private func nextPage(after response: HTTPURLResponse, endpoint: URL) throws -> URL? {
-        guard let links = response.value(forHTTPHeaderField: "Link"),
-            let match = links.firstMatch(of: #/<([^>]+)>\s*;\s*rel="next"/#)
-        else { return nil }
-        guard let url = URL(string: String(match.1)), url.scheme == endpoint.scheme,
-            url.host == endpoint.host, url.port == endpoint.port, url.path == endpoint.path,
-            url.user == nil, url.password == nil, url.fragment == nil
-        else { throw GitHubError.invalidPagination }
-        return url
+    public func markRead(
+        in scope: MarkReadScope, through cutoff: Date, group: GroupDescriptor?
+    ) async throws -> ScopedMarkReadResult {
+        guard scope.accountID == account.id else { throw ProviderSessionError.wrongAccount }
+        let endpoint: URL
+        let read: Bool?
+        switch scope {
+        case .account:
+            endpoint = GitHubClient.origin.appending(path: "notifications")
+            read = true
+        case .group(_, let dimension, let id):
+            guard dimension == Self.repositoryGroupingID, let group, group.id == id,
+                GitHubNotificationLink.repositoryWebURL(fullName: group.title) != nil
+            else { throw ProviderSessionError.unsupportedOperation }
+            endpoint = GitHubClient.origin.appending(path: "repos/\(group.title)/notifications")
+            read = nil
+        }
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let body = try encoder.encode(MarkReadBody(lastReadAt: cutoff.ISO8601Format(), read: read))
+        let response = try await write(endpoint, method: "PUT", body: body, accepting: [202, 205, 304])
+        return response.statusCode == 205 ? .completed : .awaitingSync
     }
 
-    private struct User: Decodable {
-        let id: Int64
-        let login: String
+    private struct MarkReadBody: Encodable {
+        let lastReadAt: String
+        let read: Bool?
+    }
+
+    private func write(
+        _ endpoint: URL, method: String, body: Data? = nil, accepting: Set<Int>
+    ) async throws -> HTTPURLResponse {
+        try await verifyRestoredCredentials()
+        // Space mutating requests across both scoped and individual submissions.
+        if let nextWrite { try await ContinuousClock().sleep(until: nextWrite) }
+        try Task.checkCancellation()
+        defer { nextWrite = .now + .seconds(1) }
+        #if DEBUG
+            pollMetrics.recordWrite()
+        #endif
+        let (_, response) = try await client.request(endpoint, method: method, body: body, accepting: accepting)
+        return response
     }
 }

@@ -4,22 +4,20 @@ import Foundation
 public actor NotificationCoordinator {
     public typealias ActivityHandler = @Sendable (NotificationAccount, [InboxNotification]) async -> Void
 
-    private typealias ReadJob = Task<NotificationActionResults, Never>
-
     private struct Timer {
         let deadline: Duration
         let task: Task<Void, Never>
     }
 
-    private let clock: PollingClock
+    let clock: PollingClock
     private let maxConcurrentSyncs: Int
     private var activitySink: (any ActivitySink)?
     private var deliveries: ActivityDelivery
-    private var isOnline: Bool
-    private var store = NotificationStore()
-    private var connections: [AccountID: Connection] = [:]
-    private var activeSyncs: [NotificationStore.Registration: Task<Void, Never>] = [:]
-    private var activeWrites: [NotificationStore.Registration: (targets: Set<ReadTarget>, task: ReadJob)] = [:]
+    private(set) var isOnline: Bool
+    var store = NotificationStore()
+    var connections: [AccountID: Connection] = [:]
+    private(set) var activeSyncs: [NotificationStore.Registration: Task<Void, Never>] = [:]
+    var activeWrites: [NotificationStore.Registration: ReadJob] = [:]
     private var refreshSequence: UInt64 = 0
     private var manualRefresh: Set<AccountID> = []
     private var timer: Timer?
@@ -48,7 +46,7 @@ public actor NotificationCoordinator {
         timer?.task.cancel()
         deliveries.cancelAll()
         for sync in activeSyncs.values { sync.cancel() }
-        for write in activeWrites.values { write.task.cancel() }
+        for write in activeWrites.values { write.cancel() }
         for subscriber in subscribers.values { subscriber.finish() }
     }
 
@@ -62,12 +60,13 @@ public actor NotificationCoordinator {
         if let previous {
             deliveries.cancel(id)
             activeSyncs[previous.registration]?.cancel()
-            activeWrites[previous.registration]?.task.cancel()
+            activeWrites[previous.registration]?.cancel()
         }
         let registration = store.register(session.account, provider: session.provider)
         var connection = Connection(session: session, registration: registration, nextPoll: clock.now())
         connection.includingRead = includesRead(session)
         connection.watermark = previous?.watermark
+        connection.pendingScopedReads = previous?.pendingScopedReads ?? [:]
         connection.resumeRequestsAfter = previous?.resumeRequestsAfter
         connection.interval = previous?.interval ?? connection.interval
         // A credential replacement retains the account's known polling floor.
@@ -81,7 +80,7 @@ public actor NotificationCoordinator {
         guard let connection = connections.removeValue(forKey: id) else { return }
         deliveries.cancel(id)
         activeSyncs[connection.registration]?.cancel()
-        activeWrites[connection.registration]?.task.cancel()
+        activeWrites[connection.registration]?.cancel()
         manualRefresh.remove(id)
         activitySink?.cancel(for: id)
         store.removeAccount(id)
@@ -136,7 +135,11 @@ public actor NotificationCoordinator {
         SyncOverview(
             unread: store.unreadSummary(), isOnline: isOnline,
             accounts: connections.mapValues(\.state), mentionSequence: mentionSequence, queuedRefreshes: manualRefresh,
-            refreshSequence: refreshSequence)
+            refreshSequence: refreshSequence,
+            accountsAwaitingReadSync: Set(
+                connections.values.compactMap {
+                    $0.pendingScopedReads.isEmpty ? nil : $0.registration.accountID
+                }))
     }
 
     public func snapshot() -> NotificationStore { store }
@@ -145,7 +148,7 @@ public actor NotificationCoordinator {
         (store, overview())
     }
 
-    private func pump() {
+    func pump() {
         let capacity = maxConcurrentSyncs - activeSyncs.count
         guard isOnline, capacity > 0 else {
             schedule(nil)
@@ -237,7 +240,6 @@ public actor NotificationCoordinator {
             connection.state = .waiting
         case .success(let update) where store.apply(update, to: registration):
             connection.scheduleNextPoll(update, clock: clock)
-            connection.validator = update.validator
             connection.failures = 0
             connection.state = .current(clock.wallTime())
             if case .snapshot(let snapshot) = update.update {
@@ -246,7 +248,9 @@ public actor NotificationCoordinator {
                     with: snapshot, previous: previous,
                     includingRead: includingRead)
                 connection.watermark = watermark
+                connection.confirmScopedReads(in: store)
             }
+            connection.validator = connection.pendingScopedReads.isEmpty ? update.validator : nil
         case .failure(let error) where connection.recordFailure(error, clock: clock):
             manualRefresh.remove(registration.accountID)
             connection.nextPoll = max(connection.nextPoll, clock.now() + connection.interval)
@@ -298,94 +302,5 @@ extension NotificationCoordinator {
             throw NotificationLinkError.unavailable
         }
         return result
-    }
-
-    public func markRead(_ targets: Set<ReadTarget>) async -> NotificationActionResults {
-        var results: NotificationActionResults = [:]
-        var jobs: [(Set<ReadTarget>, ReadJob)] = []
-        for (registration, items) in Dictionary(grouping: targets, by: \.registration) {
-            guard connections[registration.accountID]?.registration == registration else {
-                for item in items { results[item.id] = .failure(MarkReadError.accountUnavailable) }
-                continue
-            }
-            let pending = Set(items)
-            jobs.append((pending, queueMarkRead(pending, registration: registration)))
-        }
-        pump()
-        for (pending, job) in jobs {
-            let outcomes = await job.value
-            for target in pending {
-                results[target.id] = outcomes[target.id] ?? .failure(MarkReadError.accountUnavailable)
-            }
-        }
-        return results
-    }
-
-    private func queueMarkRead(_ targets: Set<ReadTarget>, registration: NotificationStore.Registration) -> ReadJob {
-        if let existing = activeWrites[registration], targets.isSubset(of: existing.targets) { return existing.task }
-        if let previous = activeWrites.first(where: { $0.key.accountID == registration.accountID })?.value.task {
-            return Task { [self] in
-                _ = await previous.value
-                guard connections[registration.accountID]?.registration == registration, !Task.isCancelled
-                else { return [:] }
-                return await markRead(targets)
-            }
-        }
-        let precedingSync = activeSyncs[registration]
-        let task = Task { [weak self] in
-            await precedingSync?.value
-            return await self?.performMarkRead(targets, registration: registration) ?? [:]
-        }
-        activeWrites[registration] = (targets, task)
-        return task
-    }
-
-    private func performMarkRead(
-        _ targets: Set<ReadTarget>, registration: NotificationStore.Registration
-    ) async -> NotificationActionResults {
-        defer {
-            activeWrites.removeValue(forKey: registration)
-            pump()
-        }
-        let ids = Set(targets.map(\.id))
-        let accountID = registration.accountID
-        guard let connection = connections[accountID], connection.registration == registration, !Task.isCancelled else {
-            return failures(for: ids, with: MarkReadError.accountUnavailable)
-        }
-        guard isOnline else { return failures(for: ids, with: MarkReadError.offline) }
-        if let error = connection.requestError(at: clock.now()) {
-            return failures(for: ids, with: error)
-        }
-
-        // A poll or another write can change the thread while this job waits.
-        let pending = targets.filter { store.readTarget(for: $0.id) == $0 }.map(\.id)
-        let skipped = Dictionary(
-            uniqueKeysWithValues: ids.subtracting(pending).map {
-                ($0, store.unavailableReadResult(for: $0))
-            })
-        guard !pending.isEmpty else { return skipped }
-        let response = await connection.session.perform(.markRead, on: Set(pending))
-        guard var current = connections[accountID], current.registration == registration, !Task.isCancelled else {
-            return failures(for: ids, with: MarkReadError.accountUnavailable)
-        }
-        let results = Dictionary(
-            uniqueKeysWithValues: pending.map {
-                ($0, response[$0] ?? .failure(MarkReadError.notificationUnavailable))
-            })
-        for outcome in results.values {
-            if case .failure(let error) = outcome { current.recordFailure(error, clock: clock) }
-        }
-        // Reconcile with GitHub after both successes and uncertain transport failures.
-        current.validator = nil
-        store.applyMarkReadResults(results, to: registration)
-        connections[accountID] = current
-        publish()
-        return results.merging(skipped) { first, _ in first }
-    }
-
-    private func failures(
-        for ids: some Sequence<NotificationID>, with error: any Error
-    ) -> NotificationActionResults {
-        Dictionary(uniqueKeysWithValues: ids.map { ($0, .failure(error)) })
     }
 }

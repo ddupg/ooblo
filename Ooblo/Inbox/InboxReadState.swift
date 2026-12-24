@@ -4,6 +4,19 @@ import SwiftUI
 @Observable @MainActor
 final class InboxReadState {
     typealias Submit = @Sendable (Set<ReadTarget>) async -> NotificationActionResults
+    typealias SubmitScope = @Sendable (ScopedReadTarget, Date) async throws -> ScopedReadOutcome
+
+    enum Confirmation {
+        case notifications(Set<ReadTarget>)
+        case scope(ScopedReadTarget, message: String)
+
+        var message: String {
+            switch self {
+            case .notifications(let ids): "\(ids.count) notifications in this group and filter"
+            case .scope(_, let message): message
+            }
+        }
+    }
 
     // Launch Services can report acceptance off the main actor.
     static func openCompletion(for target: ReadTarget, using submit: @escaping Submit) -> @Sendable (Bool) -> Void {
@@ -15,10 +28,11 @@ final class InboxReadState {
 
     var isSelecting = false
     var selected: Set<ReadTarget> = []
-    var confirmation: Set<ReadTarget> = []
+    var confirmation: Confirmation?
     private var submission: Task<Void, Never>?
     var isSubmitting: Bool { submission != nil }
     private(set) var progress = ""
+    private(set) var isSubmittingScope = false
 
     func stop() {
         submission?.cancel()
@@ -42,7 +56,7 @@ final class InboxReadState {
 
     func submit(_ ids: Set<ReadTarget>, names: [AccountID: String], using submit: @escaping Submit) {
         guard !ids.isEmpty, !isSubmitting else { return }
-        confirmation.removeAll()
+        confirmation = nil
         cancelSelection()
         progress = "Marking as read…"
         submission = Task { [weak self] in
@@ -58,36 +72,61 @@ final class InboxReadState {
         }
     }
 
-    private func finish(
-        _ ids: Set<ReadTarget>, results: NotificationActionResults, names: [AccountID: String]
+    func submit(
+        _ target: ScopedReadTarget, through cutoff: Date, names: [AccountID: String],
+        using submit: @escaping SubmitScope
     ) {
-        submission = nil
-        failed.subtract(ids)
-        var accepted: [AccountID: Int] = [:]
-        var rejected: [AccountID: Int] = [:]
-        for target in ids {
-            guard let result = results[target.id] else { continue }
-            if case .success = result {
-                accepted[target.id.accountID, default: 0] += 1
-            } else {
-                rejected[target.id.accountID, default: 0] += 1
-                failed.insert(target)
+        guard !isSubmitting else { return }
+        confirmation = nil
+        cancelSelection()
+        progress = "Marking as read…"
+        isSubmittingScope = true
+        submission = Task { [weak self] in
+            do {
+                let outcome = try await submit(target, cutoff)
+                self?.finishScope(outcome, names: names)
+            } catch {
+                self?.feedback = "Couldn’t mark notifications as read"
             }
+            self?.isSubmittingScope = false
+            self?.submission = nil
         }
+    }
+
+    private func finishScope(_ outcome: ScopedReadOutcome, names: [AccountID: String]) {
+        switch outcome {
+        case .completed: feedback = "Marked as read"
+        case .awaitingSync: feedback = ""
+        case .notifications(let results): feedback = summary(results, names: names)
+        }
+    }
+
+    private func finish(_ targets: Set<ReadTarget>, results: NotificationActionResults, names: [AccountID: String]) {
+        submission = nil
+        failed.subtract(targets)
+        failed.formUnion(
+            targets.filter {
+                if case .failure? = results[$0.id] { return true }
+                return false
+            })
         isSelecting = false
-        feedback = Set(results.keys.map(\.accountID)).map { id in
+        feedback = summary(results, names: names)
+        if results.count < targets.count {
+            feedback = "Stopped after \(results.count) of \(targets.count) · \(feedback)"
+        }
+    }
+
+    private func summary(_ results: NotificationActionResults, names: [AccountID: String]) -> String {
+        Dictionary(grouping: results, by: \.key.accountID).map { id, outcomes in
             let name = names[id] ?? id.stableID
-            let success = accepted[id, default: 0]
-            let failures = rejected[id, default: 0]
+            let success = outcomes.count { if case .success = $0.value { true } else { false } }
+            let failures = outcomes.count - success
             switch (success, failures) {
             case (_, 0): return "\(name) · \(success) read"
             case (0, _): return "\(name) · \(failures) failed"
             default: return "\(name) · \(success) read, \(failures) failed"
             }
         }.sorted().joined(separator: "  •  ")
-        if results.count < ids.count {
-            feedback = "Stopped after \(results.count) of \(ids.count) · \(feedback)"
-        }
     }
 }
 
@@ -106,7 +145,7 @@ struct InboxReadFooter: View {
             if state.isSubmitting {
                 Text(state.progress).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Stop", action: state.stop).buttonStyle(.plain)
+                if !state.isSubmittingScope { Button("Stop", action: state.stop).buttonStyle(.plain) }
             } else if state.isSelecting {
                 Text(selectedDescription).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 Spacer()

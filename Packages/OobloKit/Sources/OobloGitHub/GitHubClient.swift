@@ -25,7 +25,7 @@ actor GitHubClient {
     }
 
     func request(
-        _ url: URL, method: String = "GET", validator: String? = nil, accepting: Set<Int>
+        _ url: URL, method: String = "GET", validator: String? = nil, body: Data? = nil, accepting: Set<Int>
     ) async throws -> (Data, HTTPURLResponse) {
         try Task.checkCancellation()
         if let resumeAt, Date() < resumeAt { throw ProviderSessionError.rateLimited(retryAt: resumeAt) }
@@ -35,6 +35,11 @@ actor GitHubClient {
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2026-03-10", forHTTPHeaderField: "X-GitHub-Api-Version")
         request.setValue(validator, forHTTPHeaderField: "If-Modified-Since")
+
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
 
         let (data, response) = try await transport(request)
         try Task.checkCancellation()

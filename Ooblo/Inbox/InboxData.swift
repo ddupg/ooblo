@@ -13,6 +13,7 @@ struct InboxData: Sendable {
         if !sync.queuedRefreshes.isDisjoint(with: states.keys) { return "Refresh queued for the next allowed poll" }
         if states.values.contains(.authenticationRequired) { return "Reconnect an account in Settings" }
         if states.values.contains(.retrying) { return "Sync will retry" }
+        if !sync.accountsAwaitingReadSync.isDisjoint(with: states.keys) { return "Waiting for read status to sync…" }
         if let newest = states.values.compactMap({ state -> Date? in
             if case .current(let date) = state { return date }
             return nil

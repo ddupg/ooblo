@@ -26,6 +26,7 @@ struct InboxView: View {
     private let refresh: ((InboxScope) -> Void)?
     private let openSettings: ((SettingsRequest) -> Void)?
     private let markRead: InboxReadState.Submit?
+    private let markScopeRead: InboxReadState.SubmitScope?
     private let resolveLink: ((NotificationID) async throws -> URL)?
     private let resolveInboxDetail: ((NotificationID, String) async throws -> String?)?
 
@@ -38,6 +39,7 @@ struct InboxView: View {
         refresh: ((InboxScope) -> Void)? = nil,
         openSettings: ((SettingsRequest) -> Void)? = nil,
         markRead: InboxReadState.Submit? = nil,
+        markScopeRead: InboxReadState.SubmitScope? = nil,
         resolveLink: ((NotificationID) async throws -> URL)? = nil,
         resolveInboxDetail: ((NotificationID, String) async throws -> String?)? = nil
     ) {
@@ -49,6 +51,7 @@ struct InboxView: View {
         self.refresh = refresh
         self.openSettings = openSettings
         self.markRead = markRead
+        self.markScopeRead = markScopeRead
         self.resolveLink = resolveLink
         self.resolveInboxDetail = resolveInboxDetail
     }
@@ -88,10 +91,7 @@ struct InboxView: View {
                     collapsed: $collapsed, reading: reading, readEnabled: canSubmit,
                     submitRead: receiveRead,
                     markReadOnOpen: markRead,
-                    confirmRead: { ids in
-                        reading.confirmation = eligibleReadIDs(ids)
-                        isConfirming = !reading.confirmation.isEmpty
-                    },
+                    confirmRead: confirmRead,
                     resolveLink: resolveLink, resolveInboxDetail: resolveInboxDetail,
                     isOnline: data.sync?.isOnline != false)
             }
@@ -110,15 +110,26 @@ struct InboxView: View {
         .frame(width: size.width, height: size.height)
         .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: scope) {
-            reading.cancelSelection()
+            cancelReadSelection()
             reading.clearFeedback()
         }
-        .onChange(of: filter) { reading.cancelSelection() }
-        .confirmationDialog("Mark notifications as read?", isPresented: $isConfirming, titleVisibility: .visible) {
-            Button("Mark as read") { submitRead(reading.confirmation) }
-            Button("Cancel", role: .cancel) { reading.confirmation.removeAll() }
-        } message: {
-            Text("\(reading.confirmation.count) notifications in this group and filter")
+        .onChange(of: filter) { cancelReadSelection() }
+        .confirmationDialog(
+            "Mark notifications as read?", isPresented: $isConfirming, titleVisibility: .visible,
+            presenting: reading.confirmation
+        ) { confirmation in
+            Button("Mark as read") {
+                switch confirmation {
+                case .notifications(let targets): submitRead(targets)
+                case .scope(let target, _):
+                    if let markScopeRead {
+                        reading.submit(target, through: Date(), names: accountNames, using: markScopeRead)
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { reading.confirmation = nil }
+        } message: { confirmation in
+            Text(confirmation.message)
         }
         #if OOBLO_BENCHMARK
             .onChange(of: data.sync != nil) { _, ready in
@@ -225,6 +236,27 @@ extension InboxView {
         reading.submit(eligibleReadIDs(ids), names: accountNames, using: markRead)
     }
 
+    private func cancelReadSelection() {
+        reading.cancelSelection()
+        reading.confirmation = nil
+        isConfirming = false
+    }
+
+    private func confirmRead(_ group: NotificationGroup) {
+        let scope = filter == .all && markScopeRead != nil ? store.scopedReadTarget(for: group.id) : nil
+        if let scope, let name = store.displayName(for: scope.scope.accountID) {
+            let message =
+                group.descriptor.map { "All notifications in \($0.title) for \(name) up to now" }
+                ?? "All notifications for \(name) up to now"
+            reading.confirmation = .scope(scope, message: message)
+        } else {
+            let targets = eligibleReadIDs(Set(group.notificationIDs.compactMap(store.readTarget)))
+            guard !targets.isEmpty else { return }
+            reading.confirmation = .notifications(targets)
+        }
+        isConfirming = true
+    }
+
     private func toolbar(accounts: [NotificationAccount], presentation: InboxPresentation) -> some View {
         HStack(spacing: 12) {
             if accounts.count > 1 {
@@ -236,7 +268,7 @@ extension InboxView {
             }
             Spacer(minLength: 0)
             if !accounts.isEmpty {
-                groupingMenu(presentation)
+                InboxGroupingMenu(store: store, presentation: presentation, grouping: $grouping)
                 Button {
                     reading.clearFeedback()
                     refresh?(scope)
@@ -320,40 +352,6 @@ extension InboxView {
         case .all: "All accounts"
         case .provider(let id): store.provider(id)?.name ?? "All accounts"
         case .account(let id): store.displayName(for: id) ?? "All accounts"
-        }
-    }
-
-    private func groupingMenu(_ presentation: InboxPresentation) -> some View {
-        Menu {
-            ForEach(presentation.availableModes, id: \.self) { mode in
-                Button {
-                    grouping = mode
-                } label: {
-                    if presentation.mode == mode {
-                        Label(groupingTitle(mode), systemImage: "checkmark")
-                    } else {
-                        Text(groupingTitle(mode))
-                    }
-                }
-            }
-        } label: {
-            Image(systemName: "line.3.horizontal.decrease")
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .accessibilityLabel("Group notifications")
-        .help("Group notifications")
-    }
-
-    private func groupingTitle(_ mode: GroupingMode) -> String {
-        switch mode {
-        case .default: "Default"
-        case .account: "By account"
-        case .provider: "By source"
-        case .timeline: "Timeline"
-        case .dimension(let provider, let id):
-            store.provider(provider)?.groupingDefinitions.first { $0.id == id }?.name ?? id
         }
     }
 

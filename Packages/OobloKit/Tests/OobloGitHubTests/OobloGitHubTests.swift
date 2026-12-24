@@ -5,13 +5,13 @@ import Testing
 @testable import OobloGitHub
 
 func item(
-    id: String, name: String, reason: String, updated: Int, isPull: Bool, unread: Bool = true
+    id: String, name: String, reason: String, updated: Int, isPull: Bool, unread: Bool = true, repositoryID: Int = 42
 ) -> String {
     let subjectType = isPull ? "PullRequest" : "Issue"
     let route = isPull ? "pulls" : "issues"
     return """
         {"id":"\(id)","reason":"\(reason)","unread":\(unread),"updated_at":"2026-01-02T03:04:\(updated)Z",
-         "repository":{"id":42,"full_name":"demo/\(name)","html_url":"https://github.com/demo/\(name)"},
+         "repository":{"id":\(repositoryID),"full_name":"demo/\(name)","html_url":"https://github.com/demo/\(name)"},
          "subject":{"title":"Thread \(id)","type":"\(subjectType)","url":"https://api.github.com/repos/demo/\(name)/\(route)/7"}}
         """
 }
