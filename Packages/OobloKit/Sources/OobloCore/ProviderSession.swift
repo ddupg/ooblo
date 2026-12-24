@@ -8,6 +8,8 @@ public struct ProviderDefinition: Identifiable, Sendable {
     public let filterReasons: Set<NotificationReason>
     public let activityFields: [ActivityField]
     public let groupingDefinitions: [GroupingDefinition]
+    /// The session can apply the full account scope or enumerate it completely.
+    public let supportsAccountMarkRead: Bool
     /// Row metadata in display order. Compute it from the notification without I/O.
     public let inboxDetails: @Sendable (InboxNotification) -> [InboxDetail]
 
@@ -16,6 +18,7 @@ public struct ProviderDefinition: Identifiable, Sendable {
         filterReasons: Set<NotificationReason> = [],
         activityFields: [ActivityField] = [],
         groupingDefinitions: [GroupingDefinition] = [],
+        supportsAccountMarkRead: Bool = false,
         inboxDetails: @escaping @Sendable (InboxNotification) -> [InboxDetail] = { item in
             item.reference.map { [.text($0)] } ?? []
         }
@@ -29,6 +32,7 @@ public struct ProviderDefinition: Identifiable, Sendable {
         self.supportsReadStatus = supportsReadStatus
         self.filterReasons = filterReasons
         self.groupingDefinitions = groupingDefinitions
+        self.supportsAccountMarkRead = supportsAccountMarkRead
         self.inboxDetails = inboxDetails
     }
 
@@ -97,9 +101,20 @@ public protocol ProviderSession: Sendable {
 
     /// Return an outcome for each ID. Reject foreign IDs without issuing a remote operation for them.
     func perform(_ operation: NotificationOperation, on ids: Set<NotificationID>) async -> NotificationActionResults
+
+    /// Mark notifications updated through the cutoff. The descriptor is present for group scopes.
+    func markRead(
+        in scope: MarkReadScope, through cutoff: Date, group: GroupDescriptor?
+    ) async throws -> ScopedMarkReadResult
 }
 
 extension ProviderSession {
+    public func markRead(
+        in scope: MarkReadScope, through cutoff: Date, group: GroupDescriptor?
+    ) async throws -> ScopedMarkReadResult {
+        throw ProviderSessionError.unsupportedOperation
+    }
+
     public func sync(validator: String?, includingRead: Bool) async throws -> NotificationSyncResult {
         try await sync(validator: validator)
     }

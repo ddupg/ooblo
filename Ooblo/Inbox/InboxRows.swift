@@ -25,7 +25,7 @@ struct InboxRows: View {
     let readEnabled: Bool
     let submitRead: ((Set<ReadTarget>) -> Void)?
     let markReadOnOpen: InboxReadState.Submit?
-    let confirmRead: (Set<ReadTarget>) -> Void
+    let confirmRead: (NotificationGroup) -> Void
     let resolveLink: ((NotificationID) async throws -> URL)?
     let resolveInboxDetail: ((NotificationID, String) async throws -> String?)?
     let isOnline: Bool
@@ -113,7 +113,7 @@ struct InboxRows: View {
             .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
             if submitRead != nil, !reading.isSelecting, group.canMarkRead {
                 Button {
-                    confirmRead(Set(group.notificationIDs.compactMap(store.readTarget)))
+                    confirmRead(group)
                 } label: {
                     Image(systemName: "checkmark.circle")
                 }

@@ -12,6 +12,13 @@ extension NotificationCoordinator {
         var failures = 0
         var resumeRequestsAfter: Duration?
         var watermark: ActivityWatermark?
+        var pendingScopedReads: [MarkReadScope: Date] = [:]
+
+        mutating func confirmScopedReads(in store: NotificationStore) {
+            pendingScopedReads = pendingScopedReads.filter { scope, cutoff in
+                !store.unreadNotifications(in: scope, through: cutoff).isEmpty
+            }
+        }
 
         mutating func scheduleNextPoll(_ update: NotificationSyncResult, clock: PollingClock) {
             if let suggested = update.pollInterval, suggested > .zero { interval = suggested }

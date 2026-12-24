@@ -19,12 +19,17 @@ public struct GroupingDefinition: Identifiable, Sendable {
     public let name: String
     public let icon: String?
     public let isDefault: Bool
+    /// The session can apply a full group of this dimension or enumerate it completely.
+    public let supportsScopedMarkRead: Bool
 
-    public init(id: String, name: String, icon: String? = nil, isDefault: Bool = false) {
+    public init(
+        id: String, name: String, icon: String? = nil, isDefault: Bool = false, supportsScopedMarkRead: Bool = false
+    ) {
         self.id = id
         self.name = name
         self.icon = icon
         self.isDefault = isDefault
+        self.supportsScopedMarkRead = supportsScopedMarkRead
     }
 }
 

@@ -9,7 +9,7 @@ enum GroupingEngine {
         let accounts = store.storedAccounts(in: scope)
         let providerIDs = Set(accounts.map { $0.account.id.providerID })
         var modes: [GroupingMode] = [.default, .timeline]
-        if accounts.count > 1 {
+        if accounts.count > 1 || providerIDs.contains(where: { store.provider($0)?.supportsAccountMarkRead == true }) {
             modes.append(.account)
         }
         if providerIDs.count > 1 {
