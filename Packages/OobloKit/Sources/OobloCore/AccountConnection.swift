@@ -13,6 +13,7 @@ extension NotificationCoordinator {
         var resumeRequestsAfter: Duration?
         var watermark: ActivityWatermark?
         var pendingScopedReads: [MarkReadScope: Date] = [:]
+        var inboxDetails = InboxDetailCache()
 
         mutating func confirmScopedReads(in store: NotificationStore) {
             pendingScopedReads = pendingScopedReads.filter { scope, cutoff in

@@ -43,7 +43,10 @@
                 var inbox = InboxView(
                     size: size, inboxPreferences: preferences,
                     updates: { [coordinator] in await InboxData.updates(from: coordinator) },
-                    markRead: { [coordinator] in await coordinator.markRead($0) })
+                    markRead: { [coordinator] in await coordinator.markRead($0) },
+                    resolveInboxDetails: { [coordinator] requests, registration in
+                        try await coordinator.resolveInboxDetails(requests, in: registration)
+                    })
                 inbox.snapshotRendered = { [weak self] in self?.rendered = true }
                 let panel = NSHostingController(rootView: inbox)
                 lastPanel = panel
@@ -111,10 +114,34 @@
                 }
             case "mark":
                 return try await markRead(start: start)
+            case "scroll":
+                guard let view = lastPanel?.view, let scroll = scrollView(in: view) else {
+                    throw BenchmarkFailure.command
+                }
+                var point = scroll.contentView.bounds.origin
+                point.y += scroll.contentView.bounds.height
+                scroll.contentView.scroll(to: point)
+                scroll.reflectScrolledClipView(scroll.contentView)
+            default:
+                return try await fixtureCommand(command)
+            }
+            return String(start.duration(to: .now).seconds)
+        }
+
+        private func fixtureCommand(_ command: String) async throws -> String {
+            switch command {
             case "delivery":
                 return String(delivery?.records.count ?? 0)
             case "idle", "burst", "retry":
                 return try await benchmarkDelivery(command)
+            case "authors":
+                var batches = 0
+                var subjects = 0
+                for session in sessions {
+                    batches += await session.authorBatches
+                    subjects += await session.authorSubjects
+                }
+                return "\(batches) \(subjects)"
             case "polls":
                 var polls = 0
                 for session in sessions { polls += await session.polls }
@@ -122,7 +149,11 @@
             default:
                 throw BenchmarkFailure.command
             }
-            return String(start.duration(to: .now).seconds)
+        }
+
+        private func scrollView(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            return view.subviews.lazy.compactMap { self.scrollView(in: $0) }.first
         }
 
         private func markRead(start: ContinuousClock.Instant) async throws -> String {

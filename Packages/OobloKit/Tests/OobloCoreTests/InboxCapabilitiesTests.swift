@@ -1,6 +1,7 @@
 import Foundation
-import OobloCore
 import Testing
+
+@testable import OobloCore
 
 @Test func scopeAndVisibleRowsDetermineInboxControls() throws {
     let feed = ProviderDefinition(id: ProviderID("feed"), name: "Feed")
@@ -32,4 +33,17 @@ import Testing
     #expect(store.filterReasons(in: scope).isEmpty)
     #expect(!store.supportsReadStatus(in: scope))
     #expect(!store.inbox(in: scope).canMarkRead)
+}
+
+@Test func inboxDetailCacheBoundsEntriesAndExpiresUnavailableTextFirst() {
+    var cache = InboxDetailCache()
+    let oldKeys = (0..<InboxDetailCache.capacity).map(String.init)
+    cache.insert([:], for: Set(oldKeys), at: .zero)
+    #expect(cache.entry(for: oldKeys[0], at: .seconds(299)) != nil)
+    #expect(cache.entry(for: oldKeys[0], at: .seconds(300)) == nil)
+
+    cache.insert(["new": "@creator"], for: ["new"], at: .seconds(1))
+    #expect(oldKeys.filter { cache.entry(for: $0, at: .seconds(1)) != nil }.count == InboxDetailCache.capacity - 1)
+    #expect(cache.entry(for: "new", at: .seconds(300))?.text == "@creator")
+    #expect(cache.entry(for: "new", at: .seconds(86_401)) == nil)
 }

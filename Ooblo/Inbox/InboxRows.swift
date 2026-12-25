@@ -7,16 +7,6 @@ struct InboxRows: View {
         case failed(NotificationID)
     }
 
-    private struct DetailRequest: Hashable {
-        let id: NotificationID
-        let key: String
-    }
-
-    private struct VisibleDetail: Equatable {
-        let group: NotificationGroup.ID
-        let request: DetailRequest
-    }
-
     let store: NotificationStore
     let presentation: InboxPresentation
     let showAccounts: Bool
@@ -27,19 +17,16 @@ struct InboxRows: View {
     let markReadOnOpen: InboxReadState.Submit?
     let confirmRead: (NotificationGroup) -> Void
     let resolveLink: ((NotificationID) async throws -> URL)?
-    let resolveInboxDetail: ((NotificationID, String) async throws -> String?)?
+    let resolveInboxDetails: InboxDetailLoader.Resolve?
     let isOnline: Bool
 
     @Environment(\.openURL) private var openURL
     @Environment(\.locale) private var locale
     @State private var linkState: LinkState?
-    @State private var pendingDetails: [VisibleDetail] = []
-    // Cache unavailable text too, so scrolling or switching filters does not repeat requests.
-    @State private var resolvedDetails: [DetailRequest: String?] = [:]
+    @State private var detailLoader = InboxDetailLoader()
 
     var body: some View {
-        let nextDetail = isOnline ? pendingDetails.first?.request : nil
-        return ScrollView {
+        ScrollView {
             LazyVStack(alignment: .leading, spacing: 5) {
                 ForEach(presentation.groups) { group in
                     if case .timeline = group.id {
@@ -57,12 +44,13 @@ struct InboxRows: View {
             .background(CompactInboxScroller())
         }
         .scrollBounceBehavior(.basedOnSize)
-        .task(id: nextDetail) {
-            guard let nextDetail, let resolveInboxDetail else { return }
-            let text = try? await resolveInboxDetail(nextDetail.id, nextDetail.key)
-            guard !Task.isCancelled, pendingDetails.first?.request == nextDetail else { return }
-            resolvedDetails.updateValue(text, forKey: nextDetail)
-            pendingDetails.removeAll { $0.request == nextDetail }
+        .task(id: detailLoader.hasPending) {
+            if let resolveInboxDetails, detailLoader.hasPending {
+                await detailLoader.load(using: resolveInboxDetails)
+            }
+        }
+        .onChange(of: isOnline) {
+            if isOnline { detailLoader.retryUnavailable() }
         }
         .task(id: linkState) {
             guard case .opening(let id, let target) = linkState, let resolveLink else { return }
@@ -230,35 +218,33 @@ struct InboxRows: View {
 }
 
 extension InboxRows {
+    @ViewBuilder
     private func rowWithDetails(
         _ item: InboxNotification, group: NotificationGroup.ID, showAccount: Bool
     ) -> some View {
         let fields = store.provider(item.id.accountID.providerID)?.inboxDetails(item) ?? []
-        let requests = fields.compactMap { field -> VisibleDetail? in
+        let requests = fields.compactMap { field -> InboxDetailRequest? in
             guard case .deferred(let key) = field else { return nil }
-            return VisibleDetail(group: group, request: DetailRequest(id: item.id, key: key))
+            return InboxDetailRequest(id: item.id, key: key)
         }
-        let details = fields.compactMap { field -> String? in
-            switch field {
-            case .text(let text): text
-            case .deferred(let key): resolvedDetails[DetailRequest(id: item.id, key: key)] ?? nil
+        let registration = store.registration(for: item.id.accountID)
+        if resolveInboxDetails != nil, !requests.isEmpty, let registration {
+            let row = VisibleInboxDetails(group: group, registration: registration, requests: Set(requests))
+            let resolved = detailLoader.text(for: row)
+            let labels = fields.compactMap { field in
+                switch field {
+                case .text(let text): text
+                case .deferred(let key): resolved[InboxDetailRequest(id: item.id, key: key)]
+                }
             }
-        }
-        return notificationRow(item, showAccount: showAccount, details: details)
-            .onAppear { updateDetailRequests(from: [], to: requests) }
-            .onChange(of: requests) { previous, current in
-                updateDetailRequests(from: previous, to: current)
+            notificationRow(item, showAccount: showAccount, details: labels)
+                .modifier(InboxDetailVisibility(row: row, loader: detailLoader))
+        } else {
+            let labels = fields.compactMap { field -> String? in
+                guard case .text(let text) = field else { return nil }
+                return text
             }
-            .onDisappear { updateDetailRequests(from: requests, to: []) }
-    }
-
-    private func updateDetailRequests(from previous: [VisibleDetail], to current: [VisibleDetail]) {
-        guard resolveInboxDetail != nil else { return }
-        if !previous.isEmpty {
-            pendingDetails.removeAll { previous.contains($0) && !current.contains($0) }
-        }
-        for detail in current where resolvedDetails.index(forKey: detail.request) == nil {
-            if !pendingDetails.contains(detail) { pendingDetails.append(detail) }
+            notificationRow(item, showAccount: showAccount, details: labels)
         }
     }
 

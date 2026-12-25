@@ -117,53 +117,171 @@ private struct ExactRoute {
     }
 }
 
-@Test func fetchesAuthorsOnDemandForTheExactSubjectAndAccount() async throws {
+@Test func batchesAuthorsByAccountAndCachesAvailableAndMissingSubjects() async throws {
     let pull = item(id: "11", name: "shared", reason: "subscribed", updated: 55, isPull: true)
+    let duplicate = item(id: "13", name: "shared", reason: "mention", updated: 56, isPull: true)
     let issue = item(id: "11", name: "shared", reason: "mention", updated: 55, isPull: false)
     let noAccess = item(id: "12", name: "private", reason: "subscribed", updated: 51, isPull: false)
     let workHTTP = HTTPStub([
-        user(), .init(status: 200, body: "[\(pull),\(noAccess)]"),
-        .init(status: 200, body: #"{"user":{"login":"pull-author"},"assignee":{"login":"someone-else"}}"#),
-        .init(status: 404),
+        user(scopes: "repo"), .init(status: 200, body: "[\(pull),\(duplicate),\(noAccess)]"),
+        .init(
+            status: 200,
+            body:
+                #"{"data":{"item0":null,"item1":{"subject":{"author":{"login":"pull-author"}}}},"errors":[{"type":"NOT_FOUND","path":["item0"]}]}"#
+        ),
     ])
     let personalHTTP = HTTPStub([
-        user(20, login: "personal"), .init(status: 200, body: "[\(issue)]"),
-        .init(status: 200, body: #"{"user":{"login":"issue-author"}}"#),
+        user(20, login: "personal", scopes: "notifications, public_repo"), .init(status: 200, body: "[\(issue)]"),
+        .init(status: 200, body: #"{"data":{"item0":{"subject":{"author":{"login":"issue-author"}}}}}"#),
     ])
     let work = try await GitHubSession.authenticate(token: "work-token", transport: workHTTP.transport)
     let personal = try await GitHubSession.authenticate(token: "personal-token", transport: personalHTTP.transport)
     let coordinator = NotificationCoordinator()
     await coordinator.register(work)
     await coordinator.register(personal)
-    try await waitForInbox { await coordinator.overview().unread.total == 3 }
+    try await waitForInbox { await coordinator.overview().unread.total == 4 }
     #expect(await workHTTP.requests.count == 2)
     #expect(await personalHTTP.requests.count == 2)
 
-    let pullID = NotificationID(accountID: work.account.id, remoteID: "11")
-    let issueID = NotificationID(accountID: personal.account.id, remoteID: "11")
-    let noAccessID = NotificationID(accountID: work.account.id, remoteID: "12")
+    let snapshot = await coordinator.snapshot()
+    let workRegistration = try #require(snapshot.registration(for: work.account.id))
+    let personalRegistration = try #require(snapshot.registration(for: personal.account.id))
     let pullEndpoint = "https://api.github.com/repos/demo/shared/pulls/7"
     let issueEndpoint = "https://api.github.com/repos/demo/shared/issues/7"
-    let privateEndpoint = "https://api.github.com/repos/demo/private/issues/7"
-    #expect(try await coordinator.resolveInboxDetail(issueEndpoint, for: pullID) == nil)
+    let pullID = NotificationID(accountID: work.account.id, remoteID: "11")
+    let pullRequest = InboxDetailRequest(id: pullID, key: pullEndpoint)
+    let duplicateRequest = InboxDetailRequest(
+        id: NotificationID(accountID: work.account.id, remoteID: "13"), key: pullEndpoint)
+    let issueRequest = InboxDetailRequest(
+        id: NotificationID(accountID: personal.account.id, remoteID: "11"), key: issueEndpoint)
+    let unavailableRequest = InboxDetailRequest(
+        id: NotificationID(accountID: work.account.id, remoteID: "12"),
+        key: "https://api.github.com/repos/demo/private/issues/7")
+    let workRequests: Set = [pullRequest, duplicateRequest, unavailableRequest]
+    let expected = [pullRequest: "@pull-author", duplicateRequest: "@pull-author"]
+    #expect(try await coordinator.resolveInboxDetails(workRequests, in: workRegistration) == expected)
+    #expect(try await coordinator.resolveInboxDetails(workRequests, in: workRegistration) == expected)
+    #expect(
+        try await coordinator.resolveInboxDetails([issueRequest], in: personalRegistration)
+            == [issueRequest: "@issue-author"])
+    #expect(await coordinator.overview().unread.total == 4)
+
+    try expectAuthorBatch(await workHTTP.requests.dropFirst(2))
+    let personalLookups = await personalHTTP.requests.dropFirst(2)
+    #expect(personalLookups.count == 1)
+    #expect(personalLookups.first?.value(forHTTPHeaderField: "Authorization") == "Bearer personal-token")
+}
+
+private func expectAuthorBatch(_ requests: ArraySlice<URLRequest>) throws {
+    let request = try #require(requests.first)
+    #expect(requests.count == 1)
+    #expect(request.url?.absoluteString == "https://api.github.com/graphql")
+    #expect(request.httpMethod == "POST")
+    #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer work-token")
+    let body = try #require(request.httpBody)
+    let decoded = try JSONDecoder().decode(GraphQLTestRequest.self, from: body)
+    #expect(decoded.variables == ["owner0": "demo", "repo0": "private", "owner1": "demo", "repo1": "shared"])
+    #expect(decoded.query.contains("issue(number: 7) { author { login } }"))
+    #expect(decoded.query.contains("pullRequest(number: 7) { author { login } }"))
+}
+
+@Test func rejectsAuthorRequestsForDifferentSubjectsOrAccounts() async throws {
+    let pull = item(id: "11", name: "shared", reason: "subscribed", updated: 55, isPull: true)
+    let http = HTTPStub([user(scopes: "repo"), .init(status: 200, body: "[\(pull)]")])
+    let work = try await GitHubSession.authenticate(token: "token", transport: http.transport)
+    let coordinator = NotificationCoordinator()
+    await coordinator.register(work)
+    try await waitForInbox { await coordinator.overview().unread.total == 1 }
+    let snapshot = await coordinator.snapshot()
+    let workRegistration = try #require(snapshot.registration(for: work.account.id))
+    let pullID = NotificationID(accountID: work.account.id, remoteID: "11")
+    let issueEndpoint = "https://api.github.com/repos/demo/shared/issues/7"
+    let foreign = AccountID(providerID: work.account.id.providerID, stableID: "20")
+    let issueRequest = InboxDetailRequest(id: NotificationID(accountID: foreign, remoteID: "11"), key: issueEndpoint)
+    let wrongSubject = InboxDetailRequest(id: pullID, key: issueEndpoint)
+    #expect(try await coordinator.resolveInboxDetails([wrongSubject], in: workRegistration).isEmpty)
     await #expect(throws: ProviderSessionError.wrongAccount) {
-        try await work.resolveInboxDetail(pullEndpoint, for: issueID)
+        try await work.resolveInboxDetails([issueRequest])
     }
     await #expect(throws: GitHubError.invalidResponse) {
-        try await work.resolveInboxDetail("https://example.com/repos/demo/shared/pulls/7", for: pullID)
+        try await work.resolveInboxDetails([
+            InboxDetailRequest(id: pullID, key: "https://example.com/repos/demo/shared/pulls/7")
+        ])
     }
-    #expect(try await coordinator.resolveInboxDetail(pullEndpoint, for: pullID) == "@pull-author")
-    #expect(try await coordinator.resolveInboxDetail(issueEndpoint, for: issueID) == "@issue-author")
-    await #expect(throws: GitHubError.httpStatus(404)) {
-        try await coordinator.resolveInboxDetail(privateEndpoint, for: noAccessID)
+
+    #expect(await http.requests.count == 2)
+}
+
+@Test func authorCacheIsDiscardedWhenCredentialsAreReplaced() async throws {
+    let pull = item(id: "11", name: "shared", reason: "subscribed", updated: 55, isPull: true)
+    let original = HTTPStub([
+        user(scopes: "repo"), .init(status: 200, body: "[\(pull)]"),
+        .init(status: 200, body: #"{"data":{"item0":{"subject":{"author":{"login":"creator"}}}}}"#),
+    ])
+    let first = try await GitHubSession.authenticate(token: "first", transport: original.transport)
+    let coordinator = NotificationCoordinator()
+    await coordinator.register(first)
+    try await waitForInbox { await coordinator.overview().unread.total == 1 }
+    let before = await coordinator.snapshot()
+    let firstRegistration = try #require(before.registration(for: first.account.id))
+    let request = InboxDetailRequest(
+        id: NotificationID(accountID: first.account.id, remoteID: "11"),
+        key: "https://api.github.com/repos/demo/shared/pulls/7")
+    #expect(try await coordinator.resolveInboxDetails([request], in: firstRegistration) == [request: "@creator"])
+
+    let replacement = HTTPStub([user()])
+    let second = try await GitHubSession.authenticate(token: "replacement", transport: replacement.transport)
+    await coordinator.register(second)
+    let after = await coordinator.snapshot()
+    let secondRegistration = try #require(after.registration(for: second.account.id))
+    #expect(try await coordinator.resolveInboxDetails([request], in: secondRegistration).isEmpty)
+    await #expect(throws: NotificationLinkError.unavailable) {
+        try await coordinator.resolveInboxDetails([request], in: firstRegistration)
     }
-    #expect(await coordinator.overview().unread.total == 3)
-    let workLookups = await workHTTP.requests.dropFirst(2)
-    #expect(workLookups.compactMap { $0.url?.absoluteString } == [pullEndpoint, privateEndpoint])
-    #expect(workLookups.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer work-token" })
-    let personalLookups = await personalHTTP.requests.dropFirst(2)
-    #expect(personalLookups.compactMap { $0.url?.absoluteString } == [issueEndpoint])
-    #expect(personalLookups.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer personal-token" })
+    #expect(await replacement.requests.map { $0.url?.path } == ["/user"])
+}
+
+@Test func cancelledAuthorBatchDoesNotPopulateTheCache() async throws {
+    let pull = item(id: "11", name: "shared", reason: "subscribed", updated: 55, isPull: true)
+    let http = HTTPStub([
+        user(scopes: "repo"), .init(status: 200, body: "[\(pull)]"),
+        .init(
+            status: 200, body: #"{"data":{"item0":{"subject":{"author":{"login":"cancelled"}}}}}"#,
+            delay: .seconds(30)),
+        .init(status: 200, body: #"{"data":{"item0":{"subject":{"author":{"login":"creator"}}}}}"#),
+    ])
+    let session = try await GitHubSession.authenticate(token: "token", transport: http.transport)
+    let coordinator = NotificationCoordinator()
+    await coordinator.register(session)
+    try await waitForInbox { await coordinator.overview().unread.total == 1 }
+    let snapshot = await coordinator.snapshot()
+    let registration = try #require(snapshot.registration(for: session.account.id))
+    let request = InboxDetailRequest(
+        id: NotificationID(accountID: session.account.id, remoteID: "11"),
+        key: "https://api.github.com/repos/demo/shared/pulls/7")
+    let lookup = Task { try await coordinator.resolveInboxDetails([request], in: registration) }
+    defer { lookup.cancel() }
+    try await waitForInbox { await http.requests.count == 3 }
+    lookup.cancel()
+    await #expect(throws: CancellationError.self) { try await lookup.value }
+    #expect(try await coordinator.resolveInboxDetails([request], in: registration) == [request: "@creator"])
+    #expect(await http.requests.count == 4)
+}
+
+@Test func notificationsOnlyCredentialsKeepSyncAndSkipAuthorRequests() async throws {
+    let fixture = HTTPStub([user(), .init(status: 200, body: "[]")])
+    let session = try await GitHubSession.authenticate(token: "notifications-only", transport: fixture.transport)
+    _ = try await session.sync(validator: nil)
+    let request = InboxDetailRequest(
+        id: NotificationID(accountID: session.account.id, remoteID: "11"),
+        key: "https://api.github.com/repos/demo/shared/pulls/7")
+    #expect(try await session.resolveInboxDetails([request]).isEmpty)
+    #expect(await fixture.requests.map { $0.url?.path } == ["/user", "/notifications"])
+}
+
+private struct GraphQLTestRequest: Decodable {
+    let query: String
+    let variables: [String: String]
 }
 
 private func notification(

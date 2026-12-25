@@ -135,8 +135,8 @@ final class AppContainer: NSObject, NSWindowDelegate {
             markRead: { [coordinator] ids in await coordinator.markRead(ids) },
             markScopeRead: { [coordinator] target, cutoff in try await coordinator.markRead(target, through: cutoff) },
             resolveLink: { [coordinator] id in try await coordinator.resolveLink(for: id) },
-            resolveInboxDetail: { [coordinator] id, key in
-                try await coordinator.resolveInboxDetail(key, for: id)
+            resolveInboxDetails: { [coordinator] requests, registration in
+                try await coordinator.resolveInboxDetails(requests, in: registration)
             })
     }
 

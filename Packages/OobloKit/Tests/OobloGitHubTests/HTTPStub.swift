@@ -9,6 +9,7 @@ actor HTTPStub {
         let status: Int
         var headers: [String: String] = [:]
         var body = ""
+        var delay: Duration?
     }
 
     private var replies: [Reply]
@@ -22,10 +23,14 @@ actor HTTPStub {
         { try await self.send($0) }
     }
 
-    private func send(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
+    private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         requests.append(request)
         let reply = try #require(replies.first)
         replies.removeFirst()
+        if let delay = reply.delay {
+            // Return a response even after cancellation to exercise the caller's cancellation fence.
+            try? await Task.sleep(for: delay)
+        }
         let url = try #require(request.url)
         return (
             Data(reply.body.utf8),

@@ -41,8 +41,10 @@ If macOS says the app **will damage your computer** or **is damaged**, stop and 
 ## Connect GitHub
 
 1. Click **Connect an account** in the empty inbox. To add another account, open the account menu in the inbox and choose **Add account**.
-2. In your browser, sign in to the GitHub.com account you want to connect. [Create a classic personal access token](https://github.com/settings/tokens/new?scopes=notifications) with only the [`notifications` scope](https://docs.github.com/en/rest/activity/notifications). This lets Ooblo read notifications and mark them as read. Leave `repo` unchecked.
+2. In your browser, sign in to the GitHub.com account you want to connect. [Create a classic personal access token](https://github.com/settings/tokens/new?scopes=notifications) with the [`notifications` scope](https://docs.github.com/en/rest/activity/notifications). This lets Ooblo read notifications and mark them as read.
 3. Paste the token into Ooblo and click **Connect**. Ooblo saves it in macOS Keychain. Use a separate token for each account.
+
+PR and issue authors are available with the classic token's `public_repo` scope for public repositories or `repo` scope for private repositories.
 
 When a token expires, open **Settings → Accounts** and click **Reconnect** next to that account.
 
