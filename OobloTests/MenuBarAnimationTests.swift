@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 @main
 enum MenuBarAnimationTests {
@@ -24,7 +24,8 @@ enum MenuBarAnimationTests {
         precondition(sync.frame(at: .seconds(30)) == nil)
         precondition(mention.frame(at: .seconds(30)) == nil)
         checkPopoverLimits()
-        print("Menu bar animation timing and popover limits passed")
+        checkStatusItemClicks()
+        print("Menu bar animation timing, popover limits and status item clicks passed")
     }
 
     @MainActor
@@ -37,5 +38,25 @@ enum MenuBarAnimationTests {
         let secondaryItem = NSRect(x: -160, y: -224, width: 30, height: 24)
         precondition(
             MenuBarController.popoverLimit(below: secondaryItem, in: compactDisplay) == NSSize(width: 408, height: 384))
+    }
+
+    @MainActor
+    private static func checkStatusItemClicks() {
+        // A global mouse-down has screen coordinates and no local status item window.
+        let frame = NSRect(x: -160, y: -224, width: 44, height: 30)
+        func isToggle(_ point: NSPoint, type: NSEvent.EventType = .leftMouseDown) -> Bool {
+            guard
+                let event = NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: 0,
+                    windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
+            else { preconditionFailure("Expected a mouse event") }
+            return MenuBarController.isGlobalStatusItemClick(event, in: frame)
+        }
+        let center = NSPoint(x: frame.midX, y: frame.midY)
+        precondition(isToggle(center))
+        precondition(isToggle(NSPoint(x: frame.midX, y: frame.maxY)))
+        precondition(!isToggle(NSPoint(x: frame.maxX, y: frame.midY)))
+        precondition(!isToggle(NSPoint(x: frame.midX, y: frame.minY - 1)))
+        precondition(!isToggle(center, type: .rightMouseDown))
     }
 }
