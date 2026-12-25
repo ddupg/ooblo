@@ -187,6 +187,11 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             height: max(0, min(548, availableHeight - chromeAllowance)))
     }
 
+    static func isGlobalStatusItemClick(_ event: NSEvent, in frame: NSRect) -> Bool {
+        // Global events have screen coordinates. Include the screen edge above the button's visible bounds.
+        event.type == .leftMouseDown && NSMouseInRect(event.locationInWindow, frame, false)
+    }
+
     private func observeDismissal(of panel: NSPopover) {
         let mouseDown: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         let localMonitor = NSEvent.addLocalMonitorForEvents(
@@ -204,8 +209,11 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             }
             return event
         }
-        // An outside click can dismiss the popover without activating another app.
-        let globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouseDown) { [weak panel] _ in
+        // The system menu bar can report a global mouse-down before forwarding the button action.
+        let globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouseDown) { [weak self, weak panel] event in
+            if let frame = self?.statusItem.button?.window?.frame, Self.isGlobalStatusItemClick(event, in: frame) {
+                return
+            }
             Task { @MainActor in panel?.performClose(nil) }
         }
         dismissalMonitors = [localMonitor, globalMonitor].compactMap { $0 }
