@@ -23,16 +23,17 @@ public actor GitHubSession: ProviderSession {
     public nonisolated let account: NotificationAccount
     public nonisolated var provider: ProviderDefinition { Self.definition }
     private let client: GitHubClient
-    private var isVerified: Bool
+    // Nil until a restored credential has been verified against this account.
+    private var hasRepositoryScope: Bool?
     private var nextWrite: ContinuousClock.Instant?
     #if DEBUG
         private(set) var pollMetrics = GitHubPollMetrics()
     #endif
 
-    private init(account: NotificationAccount, client: GitHubClient, isVerified: Bool) {
+    private init(account: NotificationAccount, client: GitHubClient, hasRepositoryScope: Bool?) {
         self.account = account
         self.client = client
-        self.isVerified = isVerified
+        self.hasRepositoryScope = hasRepositoryScope
     }
 
     public static func authenticate(token: String) async throws -> Self {
@@ -50,8 +51,9 @@ public actor GitHubSession: ProviderSession {
 
     static func authenticate(token: String, transport: @escaping GitHubClient.Transport) async throws -> Self {
         let client = try makeClient(token, transport: transport)
-        let account = try await verifiedAccount(using: client)
-        return Self(account: account, client: client, isVerified: true)
+        let verified = try await verifiedAccount(using: client)
+        return Self(
+            account: verified.account, client: client, hasRepositoryScope: verified.hasRepositoryScope)
     }
 
     /// Restore Keychain metadata while offline. Validate the token against that identity before use.
@@ -63,7 +65,8 @@ public actor GitHubSession: ProviderSession {
         _ account: NotificationAccount, token: String, transport: @escaping GitHubClient.Transport
     ) throws -> Self {
         guard account.id.providerID == definition.id else { throw ProviderSessionError.wrongAccount }
-        return Self(account: account, client: try makeClient(token, transport: transport), isVerified: false)
+        return Self(
+            account: account, client: try makeClient(token, transport: transport), hasRepositoryScope: nil)
     }
 
     private static func makeClient(
@@ -76,7 +79,9 @@ public actor GitHubSession: ProviderSession {
         return GitHubClient(token: token, transport: transport)
     }
 
-    private static func verifiedAccount(using client: GitHubClient) async throws -> NotificationAccount {
+    private static func verifiedAccount(
+        using client: GitHubClient
+    ) async throws -> (account: NotificationAccount, hasRepositoryScope: Bool) {
         let (data, response) = try await client.request(GitHubClient.origin.appending(path: "user"), accepting: [200])
         let scopes = (response.value(forHTTPHeaderField: "X-OAuth-Scopes") ?? "")
             .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -84,16 +89,17 @@ public actor GitHubSession: ProviderSession {
             throw GitHubError.missingNotificationsScope
         }
         let user = try JSONDecoder().decode(User.self, from: data)
-        return NotificationAccount(
+        let account = NotificationAccount(
             id: AccountID(providerID: definition.id, stableID: String(user.id)), name: user.login)
+        return (account, scopes.contains("repo") || scopes.contains("public_repo"))
     }
 
     private func verifyRestoredCredentials() async throws {
-        guard !isVerified else { return }
+        guard hasRepositoryScope == nil else { return }
         do {
             let authenticated = try await Self.verifiedAccount(using: client)
-            guard account.id == authenticated.id else { throw ProviderSessionError.authenticationRequired }
-            isVerified = true
+            guard account.id == authenticated.account.id else { throw ProviderSessionError.authenticationRequired }
+            hasRepositoryScope = authenticated.hasRepositoryScope
         } catch GitHubError.missingNotificationsScope {
             throw ProviderSessionError.authenticationRequired
         }
@@ -186,24 +192,15 @@ public actor GitHubSession: ProviderSession {
         return try release.releaseWebURL(from: data)
     }
 
-    public func resolveInboxDetail(_ key: String, for id: NotificationID) async throws -> String? {
-        guard id.accountID == account.id else { throw ProviderSessionError.wrongAccount }
-        guard let endpoint = URL(string: key),
-            GitHubNotificationLink(endpoint: endpoint, kind: .issue) != nil
-                || GitHubNotificationLink(endpoint: endpoint, kind: .pullRequest) != nil
-        else { throw GitHubError.invalidResponse }
+    public func resolveInboxDetails(_ requests: [InboxDetailRequest]) async throws -> [String: String] {
+        guard requests.allSatisfy({ $0.id.accountID == account.id }) else { throw ProviderSessionError.wrongAccount }
+        guard !requests.isEmpty, hasRepositoryScope != false else { return [:] }
+        let query = try GitHubAuthorQuery(keys: requests.map(\.key))
         try await verifyRestoredCredentials()
-        let (data, _) = try await client.request(endpoint, accepting: [200])
-        let author = try JSONDecoder().decode(SubjectDetails.self, from: data).user?.login
-        return author.map { "@\($0)" }
-    }
-
-    private struct SubjectDetails: Decodable {
-        let user: SubjectAuthor?
-    }
-
-    private struct SubjectAuthor: Decodable {
-        let login: String
+        guard hasRepositoryScope == true else { return [:] }
+        let (data, response) = try await client.request(
+            GitHubClient.origin.appending(path: "graphql"), method: "POST", body: query.body, accepting: [200])
+        return try query.authors(from: data, response: response)
     }
 
     private func nextPage(after response: HTTPURLResponse, endpoint: URL) throws -> URL? {

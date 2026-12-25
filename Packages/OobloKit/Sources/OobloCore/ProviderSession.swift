@@ -96,8 +96,9 @@ public protocol ProviderSession: Sendable {
     /// Resolve a link for this account. Reject foreign IDs before making a request.
     func resolveLink(_ endpoint: URL, for id: NotificationID) async throws -> URL
 
-    /// Resolve provider-defined row text on demand. Reject foreign IDs before making a request.
-    func resolveInboxDetail(_ key: String, for id: NotificationID) async throws -> String?
+    /// Resolve distinct provider-defined row keys in one batch. Reject foreign IDs before making a request.
+    /// Omit keys whose text is unavailable.
+    func resolveInboxDetails(_ requests: [InboxDetailRequest]) async throws -> [String: String]
 
     /// Return an outcome for each ID. Reject foreign IDs without issuing a remote operation for them.
     func perform(_ operation: NotificationOperation, on ids: Set<NotificationID>) async -> NotificationActionResults
@@ -123,7 +124,7 @@ extension ProviderSession {
         throw ProviderSessionError.unsupportedOperation
     }
 
-    public func resolveInboxDetail(_ key: String, for id: NotificationID) async throws -> String? {
+    public func resolveInboxDetails(_ requests: [InboxDetailRequest]) async throws -> [String: String] {
         throw ProviderSessionError.unsupportedOperation
     }
 }

@@ -28,7 +28,7 @@ struct InboxView: View {
     private let markRead: InboxReadState.Submit?
     private let markScopeRead: InboxReadState.SubmitScope?
     private let resolveLink: ((NotificationID) async throws -> URL)?
-    private let resolveInboxDetail: ((NotificationID, String) async throws -> String?)?
+    private let resolveInboxDetails: InboxDetailLoader.Resolve?
 
     init(
         size: CGSize,
@@ -41,7 +41,7 @@ struct InboxView: View {
         markRead: InboxReadState.Submit? = nil,
         markScopeRead: InboxReadState.SubmitScope? = nil,
         resolveLink: ((NotificationID) async throws -> URL)? = nil,
-        resolveInboxDetail: ((NotificationID, String) async throws -> String?)? = nil
+        resolveInboxDetails: InboxDetailLoader.Resolve? = nil
     ) {
         self.size = size
         self.navigation = navigation
@@ -53,7 +53,7 @@ struct InboxView: View {
         self.markRead = markRead
         self.markScopeRead = markScopeRead
         self.resolveLink = resolveLink
-        self.resolveInboxDetail = resolveInboxDetail
+        self.resolveInboxDetails = resolveInboxDetails
     }
 
     private var store: NotificationStore { data.store }
@@ -92,7 +92,7 @@ struct InboxView: View {
                     submitRead: receiveRead,
                     markReadOnOpen: markRead,
                     confirmRead: confirmRead,
-                    resolveLink: resolveLink, resolveInboxDetail: resolveInboxDetail,
+                    resolveLink: resolveLink, resolveInboxDetails: resolveInboxDetails,
                     isOnline: data.sync?.isOnline != false)
             }
             Divider()

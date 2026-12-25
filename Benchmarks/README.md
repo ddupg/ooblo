@@ -92,3 +92,18 @@ One background run produced the following results. Memory is mean physical footp
 | One event, HTTP 503 | 20.14 | 0.514% | 26 | 19.48 ms | 3 |
 
 During the separate idle sample, the no-rule and enabled cases measured 19.34 and 19.54 MiB, 0.032% and 0.037% CPU, and 7 and 9 interrupt wakeups. These are short single observations. They cannot establish a speedup or long-term energy impact. Foreground panel latency was not measured in this run.
+
+
+### Visible author lookups
+
+```sh
+caffeinate -i /usr/bin/python3 -B Benchmarks/run.py --inbox --authors \
+    --scenario 10000 --warmup 1 --seconds 62 --cycles 10 \
+    --output .build/Benchmarks/inbox-authors.json
+```
+
+The fixture returns synthetic authors after a 150 ms delay for each provider
+batch. The report records the time until the first inbox snapshot is laid out,
+the batches and subjects for the first open, reopen, and one viewport of
+scrolling, and author and poll counts with the panel closed. Omit `--authors`
+for the same fixture without deferred author details.

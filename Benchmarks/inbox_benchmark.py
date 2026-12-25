@@ -9,6 +9,7 @@ import time
 
 
 SCENARIOS = (("0", 0, 0), ("100", 100, 2), ("1000", 1000, 2), ("single-100", 100, 1))
+LARGE_SCENARIO = ("10000", 10000, 2)
 
 
 def measurement_inputs(baseline_rows, accounts):
@@ -47,9 +48,22 @@ def counters(probe, pid, sample_type):
     return sample
 
 
-def idle(process, log, probe, seconds, measure):
+def author_counts(process, log):
+    return tuple(map(int, request(process, log, "authors").split()))
+
+
+def author_delta(before, after):
+    return {"batches": after[0] - before[0], "subjects": after[1] - before[1]}
+
+
+def idle(process, log, probe, seconds, measure, authors=False):
     before = int(request(process, log, "polls"))
+    start_authors = author_counts(process, log) if authors else None
     result = measure(probe, process.pid, seconds)
+    if start_authors is not None:
+        result.update(author_delta(start_authors, author_counts(process, log)))
+        if result["batches"]:
+            raise RuntimeError("Author requests ran with the inbox closed")
     result["provider_polls"] = int(request(process, log, "polls")) - before
     return result
 
@@ -64,12 +78,13 @@ def run_scenario(app, probe, sample_type, measure, summarize, fixture, directory
         process = subprocess.Popen(
             [str(app), "--benchmark-inbox", str(path)],
             stdin=subprocess.PIPE, stdout=stream, stderr=subprocess.STDOUT,
+            env={**os.environ, "OOBLO_BENCHMARK_AUTHORS": str(int(args.authors))},
         )
     try:
         wait_for_reply(process, log, f"ooblo-benchmark-ready {count}")
         time.sleep(args.warmup)
         print(f"{workload}: cold idle ({args.seconds}s)", flush=True)
-        before = idle(process, log, probe, args.seconds, measure)
+        before = idle(process, log, probe, args.seconds, measure, args.authors)
         def observe():
             return time.monotonic_ns(), counters(probe, process.pid, sample_type)
 
@@ -78,11 +93,28 @@ def run_scenario(app, probe, sample_type, measure, summarize, fixture, directory
             result = request(process, log, command)
             return result, summarize([first, observe()])
 
+        authors = {}
         open_seconds, opened = measured_command("open")
+        if args.authors:
+            time.sleep(0.5)
+            first = author_counts(process, log)
+            authors["first_open"] = author_delta((0, 0), first)
+            if count and not first[0]:
+                raise RuntimeError("Opening the inbox did not start an author batch")
         close_seconds, closed = measured_command("close")
 
         print(f"{workload}: idle after closing ({args.seconds}s)", flush=True)
-        after = idle(process, log, probe, args.seconds, measure)
+        after = idle(process, log, probe, args.seconds, measure, args.authors)
+        if args.authors:
+            reopened, _ = measured_command("open")
+            time.sleep(0.5)
+            warm = author_counts(process, log)
+            authors["reopen"] = {"app_seconds": float(reopened), **author_delta(first, warm)}
+            if count >= 100:
+                request(process, log, "scroll")
+                time.sleep(0.5)
+                authors["scroll"] = author_delta(warm, author_counts(process, log))
+            request(process, log, "close")
         cycle_samples = []
         cycle_points = [observe()]
         for cycles in range(10, args.cycles + 1, 10):
@@ -109,6 +141,7 @@ def run_scenario(app, probe, sample_type, measure, summarize, fixture, directory
             "first_open": {"app_seconds": float(open_seconds), **opened},
             "first_close": {"app_seconds": float(close_seconds), **closed},
             "after_close_idle": after,
+            **({"author_lookups": authors} if args.authors else {}),
             "popover_cycles": {"checkpoints": cycle_samples, **summarize(cycle_points)},
             "bulk_mark_read": {"notifications": int(marked), "app_seconds": float(mark_seconds), **mark_metrics},
         }

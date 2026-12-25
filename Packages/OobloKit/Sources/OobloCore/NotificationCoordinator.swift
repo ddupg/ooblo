@@ -279,10 +279,12 @@ public actor NotificationCoordinator {
 }
 extension NotificationCoordinator {
     func requestDetails<Value: Sendable>(
-        for id: NotificationID, request: @Sendable (any ProviderSession) async throws -> Value
+        for id: NotificationID, in registration: NotificationStore.Registration? = nil,
+        request: @Sendable (any ProviderSession) async throws -> Value
     ) async throws -> Value {
         try Task.checkCancellation()
-        guard let connection = connections[id.accountID] else { throw NotificationLinkError.unavailable }
+        guard let connection = connections[id.accountID], registration == nil || registration == connection.registration
+        else { throw NotificationLinkError.unavailable }
         guard isOnline else { throw NotificationLinkError.offline }
         if let error = connection.requestError(at: clock.now()) { throw error }
         let result: Value

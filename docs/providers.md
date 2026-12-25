@@ -59,10 +59,11 @@ Use `ProviderDefinition.inboxDetails` to supply short row labels in display orde
 For example, a build provider can return `[.text("main"), .text("Failed")]`
 independently of the notification reason used by filters and integrations.
 For a label that requires I/O, return `.deferred(key)` and implement
-`resolveInboxDetail(_:for:)` in the session. The key is opaque to the inbox.
-Use a stable key while its text can be reused, and reject foreign notification
-IDs before making a request. The inbox loads visible rows on demand and caches
-the returned text for the lifetime of the panel.
+`resolveInboxDetails(_:)` in the session. The key is opaque to the inbox.
+Use a stable key for text that can be reused within one account, and reject
+foreign notification IDs before making a request. The inbox requests batches
+of visible details on demand. Results live in a bounded in-memory cache for
+the current account connection.
 
 ## Connect an account
 

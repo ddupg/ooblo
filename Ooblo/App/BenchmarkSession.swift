@@ -29,6 +29,8 @@
     }
 
     actor BenchmarkSession: ProviderSession {
+        static let authorsEnabled = ProcessInfo.processInfo.environment["OOBLO_BENCHMARK_AUTHORS"] == "1"
+
         private static let definition = ProviderDefinition(
             id: ProviderID("fixture"),
             name: "Fixture",
@@ -41,7 +43,9 @@
                     case .reviewRequested: "Review requested"
                     case .other(let label): label.replacingOccurrences(of: "_", with: " ").capitalized
                     }
-                return [item.reference, reason].compactMap { $0 }.map(InboxDetail.text)
+                var details = [item.reference, reason].compactMap { $0 }.map(InboxDetail.text)
+                if authorsEnabled { details.append(.deferred(item.id.remoteID)) }
+                return details
             })
 
         nonisolated let account: NotificationAccount
@@ -51,6 +55,18 @@
         private var read: Set<String> = []
         private var revision = 0
         private(set) var polls = 0
+        private(set) var authorBatches = 0
+        private(set) var authorSubjects = 0
+
+        func resolveInboxDetails(_ requests: [InboxDetailRequest]) async throws -> [String: String] {
+            guard requests.allSatisfy({ $0.id.accountID == account.id }) else {
+                throw ProviderSessionError.wrongAccount
+            }
+            authorBatches += 1
+            authorSubjects += requests.count
+            try await Task.sleep(for: .milliseconds(150))
+            return Dictionary(uniqueKeysWithValues: requests.map { ($0.key, "@author-\($0.key)") })
+        }
 
         init(_ account: String, rows: [BenchmarkNotification]) {
             self.account = NotificationAccount(

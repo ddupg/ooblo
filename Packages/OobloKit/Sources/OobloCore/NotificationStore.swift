@@ -51,6 +51,10 @@ public struct NotificationStore: Sendable {
         accountsByID[id.accountID]?.snapshot?.notifications[id]
     }
 
+    public func registration(for account: AccountID) -> Registration? {
+        accountsByID[account]?.registration
+    }
+
     public func readTarget(for id: NotificationID) -> ReadTarget? {
         guard let account = accountsByID[id.accountID], let item = account.snapshot?.notifications[id],
             item.isUnread, item.actions.contains(.markRead)
