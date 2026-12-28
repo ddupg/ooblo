@@ -31,6 +31,18 @@ with their [MIT license](../Packages/OobloKit/Sources/OobloGitHub/Resources/Octi
 GitHub notifications identify the subject type but do not reliably report its
 state. Icons use a neutral tint without fetching extra details.
 
+## Inbox dismissal
+
+The status button owns the toggle. The same click can reach an event monitor
+before the button action, so neither local nor global monitors may dismiss the
+inbox on that left click.
+
+Treat the inbox, its sheets and their child windows as one interaction.
+Follow AppKit window ownership before dismissing on a local click. Pass clicks
+on another main window through after dismissal. Let a sheet handle Escape
+before the inbox. Keep these rules in `PopoverDismissal`, scoped to the visible
+popover, so individual views need no dismissal exceptions.
+
 ## Lifetime
 
 Keep the status item and a compact notification store alive. Use one scheduler
