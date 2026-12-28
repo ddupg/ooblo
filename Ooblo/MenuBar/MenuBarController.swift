@@ -47,8 +47,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private let makeContent: ((NSSize) -> NSViewController)?
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var popover: NSPopover?
-    private var dismissalMonitors: [Any] = []
-    private var activationObserver: (any NSObjectProtocol)?
+    private var dismissal: PopoverDismissal?
     private var icon = StatusIcon()
     private var unreadCount = 0
     private var isOnline = true
@@ -135,7 +134,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     func stop() {
         resetAnimation()
         closePopover()
-        removeDismissalObservers()
+        dismissal = nil
         NSStatusBar.system.removeStatusItem(statusItem)
     }
 
@@ -176,7 +175,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         // A status item can present a visible but inactive popover over another app.
         NSApp.activate()
         content.view.window?.makeKey()
-        observeDismissal(of: panel)
+        dismissal = PopoverDismissal(panel: panel, button: button)
     }
 
     static func popoverLimit(below anchor: NSRect, in visibleFrame: NSRect) -> NSSize {
@@ -187,58 +186,9 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             height: max(0, min(548, availableHeight - chromeAllowance)))
     }
 
-    static func isGlobalStatusItemClick(_ event: NSEvent, in frame: NSRect) -> Bool {
-        // Global events have screen coordinates. Include the screen edge above the button's visible bounds.
-        event.type == .leftMouseDown && NSMouseInRect(event.locationInWindow, frame, false)
-    }
-
-    private func observeDismissal(of panel: NSPopover) {
-        let mouseDown: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        let localMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: mouseDown.union(.keyDown)
-        ) { [weak self, weak panel] event in
-            guard let panel, let panelWindow = panel.contentViewController?.view.window else { return event }
-            if event.type == .keyDown {
-                if event.window === panelWindow, event.charactersIgnoringModifiers == "\u{1B}" {
-                    panel.performClose(nil)
-                    return nil
-                }
-            } else if let clickedWindow = event.window, clickedWindow !== panelWindow {
-                let isToggleClick = event.type == .leftMouseDown && clickedWindow === self?.statusItem.button?.window
-                if !isToggleClick { panel.performClose(nil) }
-            }
-            return event
-        }
-        // The system menu bar can report a global mouse-down before forwarding the button action.
-        let globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouseDown) { [weak self, weak panel] event in
-            if let frame = self?.statusItem.button?.window?.frame, Self.isGlobalStatusItemClick(event, in: frame) {
-                return
-            }
-            Task { @MainActor in panel?.performClose(nil) }
-        }
-        dismissalMonitors = [localMonitor, globalMonitor].compactMap { $0 }
-        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-        ) { [weak panel] notification in
-            guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                application.processIdentifier != ProcessInfo.processInfo.processIdentifier
-            else { return }
-            Task { @MainActor in panel?.performClose(nil) }
-        }
-    }
-
-    private func removeDismissalObservers() {
-        dismissalMonitors.forEach(NSEvent.removeMonitor)
-        dismissalMonitors.removeAll()
-        if let activationObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
-            self.activationObserver = nil
-        }
-    }
-
     func popoverDidClose(_ notification: Notification) {
         guard let panel = notification.object as? NSPopover, panel === popover else { return }
-        removeDismissalObservers()
+        dismissal = nil
         panel.contentViewController = nil
         popover = nil
     }

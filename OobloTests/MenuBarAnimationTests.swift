@@ -25,7 +25,8 @@ enum MenuBarAnimationTests {
         precondition(mention.frame(at: .seconds(30)) == nil)
         checkPopoverLimits()
         checkStatusItemClicks()
-        print("Menu bar animation timing, popover limits and status item clicks passed")
+        checkPopoverDismissal()
+        print("Menu bar animation timing, popover limits and click handling passed")
     }
 
     @MainActor
@@ -50,7 +51,7 @@ enum MenuBarAnimationTests {
                     with: type, location: point, modifierFlags: [], timestamp: 0,
                     windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
             else { preconditionFailure("Expected a mouse event") }
-            return MenuBarController.isGlobalStatusItemClick(event, in: frame)
+            return PopoverDismissal.isGlobalStatusItemClick(event, in: frame)
         }
         let center = NSPoint(x: frame.midX, y: frame.midY)
         precondition(isToggle(center))
@@ -58,5 +59,59 @@ enum MenuBarAnimationTests {
         precondition(!isToggle(NSPoint(x: frame.maxX, y: frame.midY)))
         precondition(!isToggle(NSPoint(x: frame.midX, y: frame.minY - 1)))
         precondition(!isToggle(center, type: .rightMouseDown))
+    }
+
+    @MainActor
+    private static func checkPopoverDismissal() {
+        _ = NSApplication.shared
+        let status = NSWindow()
+        let inbox = NSWindow()
+        let settings = NSWindow(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: false)
+
+        func click(_ window: NSWindow, _ type: NSEvent.EventType = .leftMouseDown) -> PopoverDismissal.Action {
+            guard
+                let event = NSEvent.mouseEvent(
+                    with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
+            else { preconditionFailure("Expected a mouse event") }
+            return PopoverDismissal.action(for: event, in: inbox, statusWindow: status)
+        }
+
+        func escape(_ window: NSWindow) -> PopoverDismissal.Action {
+            guard
+                let event = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                    context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false,
+                    keyCode: 53)
+            else { preconditionFailure("Expected a key event") }
+            return PopoverDismissal.action(for: event, in: inbox, statusWindow: status)
+        }
+
+        settings.orderBack(nil)
+        defer { settings.orderOut(nil) }
+        precondition(click(inbox) == .passThrough)
+        precondition(click(status) == .passThrough)
+        precondition(click(status, .rightMouseDown) == .dismiss)
+        precondition(click(settings) == .dismiss)
+        precondition(escape(inbox) == .dismissAndConsume)
+        precondition(escape(settings) == .passThrough)
+
+        func checkAuxiliaryWindows(of owner: NSWindow, expected: PopoverDismissal.Action) {
+            let sheet = NSPanel()
+            let child = NSPanel()
+            owner.beginSheet(sheet)
+            sheet.addChildWindow(child, ordered: .above)
+            defer {
+                sheet.removeChildWindow(child)
+                owner.endSheet(sheet)
+            }
+            precondition(click(sheet) == expected)
+            precondition(click(child) == expected)
+            precondition(escape(sheet) == .passThrough)
+            precondition(escape(owner) == .passThrough)
+        }
+
+        checkAuxiliaryWindows(of: inbox, expected: .passThrough)
+        checkAuxiliaryWindows(of: settings, expected: .dismiss)
     }
 }
